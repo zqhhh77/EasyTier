@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
-import { Button, Column, ConfirmDialog, DataTable, Dialog, Drawer, InputSwitch, InputText, Message, ProgressSpinner, ScrollPanel, Select, SelectButton, Skeleton, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, useConfirm, useToast } from 'primevue';
+import { Button, Column, ConfirmDialog, DataTable, Dialog, Drawer, InputSwitch, InputText, Message, ProgressSpinner, ScrollPanel, Select, SelectButton, Skeleton, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, Textarea, useConfirm, useToast } from 'primevue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Config, NetworkTypes, UrlListInput, Utils } from 'easytier-frontend-lib';
@@ -519,6 +519,88 @@ const resetMemberConfig = async () => {
     } finally {
         configSaving.value = false;
     }
+};
+
+// --- member advanced config: edit as TOML file / import TOML file ---
+
+const memberConfigFileDialog = ref(false);
+const memberConfigText = ref('');
+const memberConfigTextLoading = ref(false);
+const memberConfigTextSaving = ref(false);
+const memberImportFileInput = ref<HTMLInputElement | null>(null);
+
+const openMemberConfigFileDialog = async () => {
+    if (!configMember.value) return;
+    memberConfigFileDialog.value = true;
+    memberConfigTextLoading.value = true;
+    try {
+        // Round-trip the current form through generate_config so the dialog
+        // shows the TOML that would actually be compiled, not a raw dump.
+        const resp = await api?.generate_config(configForm.value);
+        if (resp?.error) {
+            throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error));
+        }
+        memberConfigText.value = resp?.toml_config ?? '';
+    } catch (e: any) {
+        toast.add({ severity: 'error', summary: t('web.network_detail.advanced_config'),
+            detail: e?.response?.data?.message ?? String(e), life: 5000 });
+        memberConfigFileDialog.value = false;
+    } finally {
+        memberConfigTextLoading.value = false;
+    }
+};
+
+const saveMemberConfigText = async () => {
+    if (!configMember.value) return;
+    memberConfigTextSaving.value = true;
+    try {
+        const resp = await api?.parse_config(memberConfigText.value);
+        if (resp?.error) {
+            throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error));
+        }
+        if (!resp?.config) {
+            throw new Error('empty config');
+        }
+        const merged = NetworkTypes.normalizeNetworkConfig({
+            ...resp.config,
+            // identity fields are owned by the network; keep current values
+            instance_id: configForm.value.instance_id,
+            network_name: configForm.value.network_name,
+            network_secret: configForm.value.network_secret,
+            virtual_ipv4: configForm.value.virtual_ipv4,
+        });
+        await api?.set_member_config(networkId.value, configMember.value.device_id,
+            NetworkTypes.toBackendNetworkConfig(merged));
+        memberConfigFileDialog.value = false;
+        editMemberVisible.value = false;
+        await loadAll();
+        toast.add({ severity: 'success', summary: t('web.network_detail.advanced_config'),
+            detail: t('web.device_management.config_saved'), life: 2000 });
+    } catch (e: any) {
+        toast.add({ severity: 'error', summary: t('web.network_detail.advanced_config'),
+            detail: e?.response?.data?.message ?? String(e), life: 5000 });
+    } finally {
+        memberConfigTextSaving.value = false;
+    }
+};
+
+const importMemberConfigFile = () => {
+    memberImportFileInput.value?.click();
+};
+
+const handleMemberImportFile = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const toml = e.target?.result?.toString();
+        if (toml) {
+            memberConfigText.value = toml;
+        }
+        input.value = '';
+    };
+    reader.readAsText(file);
 };
 
 // --- node detail dialog (runtime view of one member in this network) ---
@@ -1376,8 +1458,18 @@ const switchTab = async (tab: string) => {
                     </TabPanel>
                     <TabPanel value="advanced">
                         <div v-if="!configLoaded" class="flex justify-center py-6"><ProgressSpinner /></div>
-                        <Config v-else v-model:cur-network="configForm" :config-invalid="false" :hide-secure-mode="true"
-                            :edit-vpn-portal-clients="true" />
+                        <template v-else>
+                            <div class="flex gap-2 mb-3">
+                                <Button @click="openMemberConfigFileDialog" icon="pi pi-file-edit"
+                                    :label="t('web.device_management.edit_as_file')" iconPos="left" severity="secondary" size="small" />
+                                <Button icon="pi pi-upload" :label="t('web.device_management.import_config')"
+                                    iconPos="left" severity="secondary" size="small" @click="importMemberConfigFile" />
+                                <input ref="memberImportFileInput" type="file" accept=".toml,text/plain" class="hidden"
+                                    @change="handleMemberImportFile" />
+                            </div>
+                            <Config v-model:cur-network="configForm" :config-invalid="false" :hide-secure-mode="true"
+                                :edit-vpn-portal-clients="true" />
+                        </template>
                     </TabPanel>
                 </TabPanels>
             </Tabs>
@@ -1446,6 +1538,25 @@ const switchTab = async (tab: string) => {
                         @click="copyText(joinText(joinCommandCredential.credential_secret), t('web.network_detail.join_command'))" />
                 </div>
             </div>
+        </Dialog>
+
+        <!-- member advanced config: edit as TOML -->
+        <Dialog v-model:visible="memberConfigFileDialog" modal class="console-dialog"
+            :header="t('web.network_detail.advanced_config')" :style="{ width: 'min(52rem, 96vw) }" :maximizable="true">
+            <div v-if="memberConfigTextLoading" class="flex justify-center py-6"><ProgressSpinner /></div>
+            <div v-else class="flex flex-col gap-2">
+                <div class="flex gap-2">
+                    <Button icon="pi pi-upload" :label="t('web.device_management.import_config')"
+                        severity="secondary" outlined size="small" @click="importMemberConfigFile" />
+                </div>
+                <Textarea v-model="memberConfigText" rows="20" class="font-mono text-xs" autoResize />
+            </div>
+            <template #footer>
+                <Button :label="t('web.common.cancel')" icon="pi pi-times" text severity="secondary"
+                    @click="memberConfigFileDialog = false" />
+                <Button :label="t('web.common.save')" icon="pi pi-check" :loading="memberConfigTextSaving"
+                    :disabled="memberConfigTextLoading" @click="saveMemberConfigText" />
+            </template>
         </Dialog>
 
         <!-- node detail drawer -->

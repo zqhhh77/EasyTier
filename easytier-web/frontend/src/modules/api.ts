@@ -545,6 +545,20 @@ export class ApiClient {
         }
     }
 
+    public async generate_config(config: NetworkTypes.NetworkConfig): Promise<Api.GenerateConfigResponse> {
+        try {
+            const response = await this.client.post<any, Api.GenerateConfigResponse>('/generate-config', {
+                config: NetworkTypes.toBackendNetworkConfig(config),
+            });
+            return response;
+        } catch (error) {
+            if (error instanceof AxiosError) {
+                return { error: JSON.stringify(error.response?.data) };
+            }
+            return { error: 'Unknown error: ' + error };
+        }
+    }
+
     public get_remote_client(machine_id: string): Api.RemoteClient {
         return new WebRemoteClient(machine_id, this.client);
     }
