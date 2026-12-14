@@ -438,6 +438,7 @@ fn build_heartbeat_request(
         support_manual_routes_patch: true,
         support_dns_config_patch: Some(true),
         support_port_forward_comments: true,
+        ota_report: None,
     }
 }
 
@@ -506,19 +507,28 @@ impl WebClientSession {
                         break;
                     }
                 };
-                let request = build_heartbeat_request(
+                let mut request = build_heartbeat_request(
                     &controller.config,
                     controller.runtime_id,
                     running_network_instances,
                     failed_network_instances,
                 );
 
+                #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+                crate::ota::device::report(&mut request);
                 match client
                     .heartbeat(heartbeat_policy.controller(), request)
                     .await
                 {
                     Ok(response) => {
-                        tracing::debug!(?response, "config-server heartbeat response");
+                        #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+                        if let Some(command) = &response.ota_command {
+                            crate::ota::device::receive(
+                                command,
+                                controller.config.machine_id,
+                                controller.runtime_id,
+                            );
+                        }
                         let (next_policy, adjusted) = HeartbeatPolicy::from_response(&response);
                         if adjusted {
                             tracing::warn!(
@@ -779,6 +789,7 @@ mod tests {
         let (minimum, adjusted) = HeartbeatPolicy::from_response(&HeartbeatResponse {
             heartbeat_interval_ms: Some(1),
             heartbeat_timeout_ms: Some(1),
+            ota_command: None,
         });
         assert!(adjusted);
         assert_eq!(
@@ -790,6 +801,7 @@ mod tests {
         let (maximum, adjusted) = HeartbeatPolicy::from_response(&HeartbeatResponse {
             heartbeat_interval_ms: Some(u32::MAX),
             heartbeat_timeout_ms: Some(u32::MAX),
+            ota_command: None,
         });
         assert!(adjusted);
         assert_eq!(
@@ -801,6 +813,7 @@ mod tests {
         let (margin, adjusted) = HeartbeatPolicy::from_response(&HeartbeatResponse {
             heartbeat_interval_ms: Some(60_000),
             heartbeat_timeout_ms: Some(5_000),
+            ota_command: None,
         });
         assert!(adjusted);
         assert_eq!(margin.timeout_ms, 65_000);

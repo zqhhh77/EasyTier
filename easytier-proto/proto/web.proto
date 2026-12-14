@@ -31,11 +31,13 @@ message HeartbeatRequest {
   optional bool support_dns_config_patch = 13;
   // GetConfig returns saved port-forward comments; older peers omit this bit.
   bool support_port_forward_comments = 14;
+  optional string ota_report = 15;
 }
 
 message HeartbeatResponse {
   optional uint32 heartbeat_interval_ms = 1;
   optional uint32 heartbeat_timeout_ms = 2;
+  optional string ota_command = 3;
 }
 
 message GetFeatureRequest {}

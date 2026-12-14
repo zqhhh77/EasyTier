@@ -11,6 +11,8 @@ pub mod instance;
 pub mod listener;
 #[cfg(feature = "management-rpc")]
 pub mod management;
+#[cfg(feature = "ring-crypto")]
+pub mod ota;
 pub mod packet;
 pub mod peers;
 pub mod process_runtime;

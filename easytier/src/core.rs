@@ -93,6 +93,9 @@ fn dump_profile(_cur_allocated: usize) {
 #[derive(Parser, Debug)]
 #[command(name = "easytier-core", author, version = EASYTIER_VERSION , about, long_about = None)]
 struct Cli {
+    #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+    #[arg(long, hide = true)]
+    ota_check: bool,
     #[arg(
         short = 'w',
         long,
@@ -1537,6 +1540,20 @@ pub async fn main() -> ExitCode {
     rust_i18n::set_locale(&locale);
     setup_panic_handler();
     crate::utils::init_crypto_provider();
+    #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+    if let Some(mode @ ("--ota-apply" | "--ota-recover")) = std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|s| s.to_str())
+    {
+        return match easytier_core::ota::device::run(mode == "--ota-recover") {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("OTA 执行失败 {e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     #[cfg(target_os = "windows")]
     match windows_service::service_dispatcher::start(String::new(), ffi_service_main) {
@@ -1571,6 +1588,17 @@ pub async fn main() -> ExitCode {
     let _monitor = std::thread::spawn(move || memory_monitor(force_dump));
 
     let cli = parse_cli();
+    #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+    if cli.ota_check {
+        let Some(server) = cli.config_server.as_deref() else {
+            return ExitCode::FAILURE;
+        };
+        if web_client::parse_config_server_endpoint(server).is_err() {
+            return ExitCode::FAILURE;
+        }
+        println!("OTA1 {} {}", std::env::consts::ARCH, EASYTIER_VERSION);
+        return ExitCode::SUCCESS;
+    }
 
     if let Some(shell) = cli.gen_autocomplete {
         let mut cmd = cli_command();

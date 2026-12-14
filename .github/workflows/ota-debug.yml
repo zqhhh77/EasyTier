@@ -1,0 +1,47 @@
+name: OTA Linux debug
+on:
+  workflow_dispatch:
+  push:
+    branches: [ota-debug]
+
+permissions:
+  contents: read
+concurrency:
+  group: ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/prepare-build
+        with:
+          target: x86_64-unknown-linux-gnu
+          gui: false
+          pnpm: false
+          token: ${{ github.token }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ota-debug
+          cache-on-failure: true
+      - uses: ./.github/actions/prepare-pnpm
+        with:
+          token: ${{ github.token }}
+          build-filter: './easytier-web/*'
+      - run: cargo test --locked -p easytier-web --features embed --bin easytier-web ota::
+      - run: cargo build --locked -p easytier --bin easytier-core -p easytier-web --bin easytier-web --features easytier-web/embed
+      - run: |
+          target/debug/easytier-core --ota-check --config-server udp://127.0.0.1:22020/test
+          cp target/debug/easytier-web target/debug/easytier-web-embed
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ota-linux-x86_64-debug
+          retention-days: 3
+          path: |
+            target/debug/easytier-web-embed
+            target/debug/easytier-core
