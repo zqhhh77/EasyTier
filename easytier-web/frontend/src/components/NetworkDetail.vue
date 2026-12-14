@@ -81,7 +81,7 @@ onUnmounted(() => {
 
 // --- members tab ---
 
-// 成员列表的表格/卡片视图切换，选择持久化；移动端始终使用紧凑列表
+// 闁瑰瓨鍔曢幉鎶藉礆濡ゅ嫨鈧啴鎯冮崟顔衡偓鍐冀?闁告绱曟晶鏍喆閸℃绂堥柛鎺戞处瀹曟煡鏁嶅畝鍕ㄥ亾婢跺顏ラ柟闀愭缁犳瑩宕犻弽鐢靛耿缂佸顕ф慨鈺冪博椤栨凹娼楃紓浣哥墔婵炲洭鎮介妸褎褰涢柛鎴炲灥閸亞鎮?
 const viewMode = ref<'table' | 'card'>(localStorage.getItem('networkMembers.viewMode') === 'card' ? 'card' : 'table');
 const viewModeOptions = [
     { value: 'table', icon: 'pi pi-table' },
@@ -681,7 +681,7 @@ const closeNodeDetail = () => {
 
 const routeCostLabel = (cost: number) => cost === 1 ? 'p2p' : `relay(${cost})`;
 const latencyLabel = (latencyMs: number | undefined) =>
-    latencyMs == null ? '—' : `${Math.round(latencyMs)} ms`;
+    latencyMs == null ? '闁? : `${Math.round(latencyMs)} ms`;
 
 // One row per known peer: route facts (hostname / IP / hop cost) merged
 // with its direct connections' protocols and best latency. Peers seen only
@@ -1035,13 +1035,13 @@ const switchTab = async (tab: string) => {
                                 <Tag v-if="data.temporary" severity="warn" :value="t('web.network_detail.temporary_tag')" />
                                 <Tag v-else-if="data.running === true" severity="success" :value="t('web.network_detail.running')" />
                                 <Tag v-else-if="data.running === false" severity="secondary" :value="t('web.network_detail.stopped')" />
-                                <span v-else class="muted">—</span>
+                                <span v-else class="muted">闁?/span>
                             </template>
                         </Column>
                         <Column :header="t('web.network_detail.member_error')">
                             <template #body="{ data }">
                                 <span v-if="data.error_msg" class="text-red-500 truncate" :title="data.error_msg">{{ data.error_msg }}</span>
-                                <span v-else class="muted">—</span>
+                                <span v-else class="muted">闁?/span>
                             </template>
                         </Column>
                         <Column :header="t('web.console.manage')" style="width: 8rem">
@@ -1122,21 +1122,21 @@ const switchTab = async (tab: string) => {
                             </template>
                         </Column>
                         <Column :header="t('web.network_detail.static_ip')">
-                            <template #body="{ data }"><span class="mono-value">{{ data.ipv4 ?? '—' }}</span></template>
+                            <template #body="{ data }"><span class="mono-value">{{ data.ipv4 ?? '闁? }}</span></template>
                         </Column>
                         <Column :header="t('web.device.version')" style="width: 6rem">
                             <template #body="{ data }"><span class="muted">v{{ data.version?.split('-')[0] ?? '?' }}</span></template>
                         </Column>
                         <Column :header="t('web.network_detail.temporary_credential')">
                             <template #body="{ data }">
-                                <span v-if="data.credential_id" class="mono-value muted" :title="data.credential_id">{{ data.credential_id.slice(0, 13) }}…</span>
+                                <span v-if="data.credential_id" class="mono-value muted" :title="data.credential_id">{{ data.credential_id.slice(0, 13) }}闁?/span>
                                 <span v-else class="muted truncate" :title="t('web.network_detail.temporary_credential_unknown')">{{ t('web.network_detail.temporary_credential_unknown') }}</span>
                             </template>
                         </Column>
                         <Column :header="t('web.network_detail.credential_expiry')" style="width: 8rem">
                             <template #body="{ data }">
                                 <span v-if="data.credential_expiry_unix" class="muted">{{ new Date(data.credential_expiry_unix * 1000).toLocaleDateString() }}</span>
-                                <span v-else class="muted">—</span>
+                                <span v-else class="muted">闁?/span>
                             </template>
                         </Column>
                         <Column :header="t('web.console.manage')" style="width: 8rem">
@@ -1161,10 +1161,10 @@ const switchTab = async (tab: string) => {
                                 <span v-if="peer.version" class="text-xs muted">v{{ peer.version.split('-')[0] }}</span>
                                 <template v-if="peer.credential_id">
                                     <span class="text-xs muted truncate" :title="peer.credential_id">
-                                        {{ peer.credential_id.slice(0, 13) }}…
+                                        {{ peer.credential_id.slice(0, 13) }}闁?
                                     </span>
                                     <span v-if="peer.credential_expiry_unix" class="text-xs muted">
-                                        · {{ t('web.network_detail.expires_at') }}
+                                        鐠?{{ t('web.network_detail.expires_at') }}
                                         {{ new Date(peer.credential_expiry_unix * 1000).toLocaleDateString() }}
                                     </span>
                                     <Button :label="t('web.network_detail.locate_credential')" text size="small" severity="secondary"
@@ -1196,7 +1196,7 @@ const switchTab = async (tab: string) => {
                     <Column :header="t('web.network_detail.credential_secret')"><template #body="{ data }">
                         <div class="flex items-center gap-1.5">
                             <span v-if="revealedSecrets.has(data.credential_id)" class="font-mono text-xs break-all">{{ data.credential_secret }}</span>
-                            <span v-else class="font-mono text-xs select-none">••••••••••••••••••••••</span>
+                            <span v-else class="font-mono text-xs select-none">闁炽儮鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀顑芥噰閳ь兘鎳囬埀?/span>
                             <Button :icon="revealedSecrets.has(data.credential_id) ? 'pi pi-eye-slash' : 'pi pi-eye'" text rounded severity="secondary"
                                 :aria-label="t('web.network_detail.credential_secret')"
                                 v-tooltip.top="revealedSecrets.has(data.credential_id) ? t('web.network_detail.credential_hide_secret') : t('web.network_detail.credential_show_secret')"
@@ -1211,7 +1211,7 @@ const switchTab = async (tab: string) => {
                         {{ new Date(data.expiry_unix * 1000).toLocaleString() }}
                     </template></Column>
                     <Column :header="t('web.network_detail.credential_online_devices')"><template #body="{ data }">
-                        <span v-if="!data.online_peers?.length" class="text-500">—</span>
+                        <span v-if="!data.online_peers?.length" class="text-500">闁?/span>
                         <div v-else class="flex flex-col gap-0.5">
                             <span v-for="peer in data.online_peers" :key="peer.peer_id"
                                 class="text-sm truncate">
@@ -1224,7 +1224,7 @@ const switchTab = async (tab: string) => {
                             :severity="data.expiry_unix > Date.now() / 1000 ? 'success' : 'danger'" />
                     </template></Column>
                     <Column :header="t('web.network_detail.credential_reusable')"><template #body="{ data }">
-                        {{ data.reusable ? t('web.common.confirm') : '—' }}
+                        {{ data.reusable ? t('web.common.confirm') : '闁? }}
                     </template></Column>
                     <Column :header="t('web.console.manage')"><template #body="{ data }">
                         <div class="flex items-center gap-1">
@@ -1344,7 +1344,7 @@ const switchTab = async (tab: string) => {
 
         <!-- edit member dialog -->
         <Dialog v-model:visible="editMemberVisible" modal class="console-dialog"
-            :header="`${t('web.network_detail.edit_member')} · ${editingMember?.hostname ?? editingMember?.device_id ?? ''}`"
+            :header="`${t('web.network_detail.edit_member')} 鐠?${editingMember?.hostname ?? editingMember?.device_id ?? ''}`"
             :style="{ width: 'min(52rem, 96vw)' }" :maximizable="true">
             <Tabs :value="editTab" @update:value="(v: any) => editTab = v">
                 <TabList>
@@ -1371,7 +1371,7 @@ const switchTab = async (tab: string) => {
                                     <span class="pi pi-question-circle ml-2 self-center" v-tooltip="t('web.network_detail.proxy_cidr_hint')"></span>
                                 </div>
 
-                                <!-- 设备检测到的网段：点击即添加/移除 -->
+                                <!-- 閻犱焦鍎抽ˇ顒€螞閳ь剙霉鐎ｎ亜鐓傞柣銊ュ缂嶅鈻撶喊澶岀獥闁绘劗鎳撻崵顕€宕￠搹顐㈡綉闁?缂佸顭峰▍?-->
                                 <div v-if="candidateCidrs === undefined" class="text-xs muted">{{ t('web.console.loading') }}</div>
                                 <div v-else-if="candidateCidrs.length > 0" class="flex flex-wrap gap-2">
                                     <Button v-for="cidr in candidateCidrs" :key="cidr"
@@ -1386,13 +1386,13 @@ const switchTab = async (tab: string) => {
                                 </div>
                                 <div v-else class="text-xs muted">{{ t('web.network_detail.proxy_no_suggestions') }}</div>
 
-                                <!-- 已配置（含手动添加的远端网段） -->
+                                <!-- 鐎瑰憡鐓￠崢銈囩磾椤曞棛绀勯柛姘煎亝婢ф粓宕濋妸锕€娼戦柛鏃傚Х濞堟垶娼诲鍜佷紓缂傚啯鍨堕宀勬晬?-->
                                 <div v-if="editProxyCidrs.length > 0" class="flex flex-wrap gap-2">
                                     <Tag v-for="cidr in editProxyCidrs" :key="cidr" :value="cidr"
                                         class="font-mono" closable @close="editProxyCidrs.splice(editProxyCidrs.indexOf(cidr), 1)" />
                                 </div>
 
-                                <!-- 手动输入兜底（远端网段/映射网段） -->
+                                <!-- 闁归潧顑呮慨鈺傛綇閹惧啿寮抽柛蹇旂矊缁ㄦ娊鏁嶉崼锝囩缂佹棏鍨崇紞澶娾枔?闁哄嫮濮撮惃鐘电磾閹寸儐鍞介柨?-->
                                 <div class="flex items-center gap-2">
                                     <InputText v-model="proxyCidrInput"
                                         :placeholder="t('web.network_detail.proxy_cidr_placeholder')"
@@ -1490,7 +1490,7 @@ const switchTab = async (tab: string) => {
 
         <!-- member advanced config: edit as TOML -->
         <Dialog v-model:visible="memberConfigFileDialog" modal class="console-dialog"
-            :header="t('web.network_detail.advanced_config')" :style="{ width: 'min(52rem, 96vw) }" :maximizable="true">
+            :header="t('web.network_detail.advanced_config')" :style="{ width: '48rem' }">
             <div v-if="memberConfigTextLoading" class="flex justify-center py-6"><ProgressSpinner /></div>
             <div v-else class="flex flex-col gap-2">
                 <div class="flex gap-2">
@@ -1530,19 +1530,19 @@ const switchTab = async (tab: string) => {
             <Message v-if="nodeDetailError" severity="warn" :closable="false">{{ nodeDetailError }}</Message>
             <section class="node-drawer-summary" :aria-label="t('web.network_detail.node_overview')">
                 <div class="node-drawer-metric node-drawer-metric-state">
-                    <strong>{{ nodeDetailMember?.running === true ? t('web.network_detail.running') : nodeDetailMember?.running === false ? t('web.network_detail.stopped') : '—' }}</strong>
+                    <strong>{{ nodeDetailMember?.running === true ? t('web.network_detail.running') : nodeDetailMember?.running === false ? t('web.network_detail.stopped') : '闁? }}</strong>
                     <span class="node-drawer-metric-label">{{ t('web.network_detail.instance_state') }}</span>
                 </div>
                 <div class="node-drawer-metric">
-                    <strong>{{ nodePeers === undefined || nodeRoutes === undefined ? '—' : nodePeerRows.length }}</strong>
+                    <strong>{{ nodePeers === undefined || nodeRoutes === undefined ? '闁? : nodePeerRows.length }}</strong>
                     <span class="node-drawer-metric-label">{{ t('web.network_detail.node_peers') }}</span>
                 </div>
                 <div class="node-drawer-metric">
-                    <strong>{{ nodeRoutes?.length ?? '—' }}</strong>
+                    <strong>{{ nodeRoutes?.length ?? '闁? }}</strong>
                     <span class="node-drawer-metric-label">{{ t('web.network_detail.node_routes') }}</span>
                 </div>
                 <div class="node-drawer-metric">
-                    <strong>{{ nodePeers === undefined ? '—' : nodeConnRows.length }}</strong>
+                    <strong>{{ nodePeers === undefined ? '闁? : nodeConnRows.length }}</strong>
                     <span class="node-drawer-metric-label">{{ t('web.network_detail.node_conns') }}</span>
                 </div>
             </section>
@@ -1563,7 +1563,7 @@ const switchTab = async (tab: string) => {
                             </div>
                             <div v-else-if="nodePeerRows.length === 0" class="node-drawer-empty">
                                 <i class="pi pi-share-alt" aria-hidden="true"></i>
-                                <span><strong>{{ t('web.network_detail.node_no_peers') }}</strong> · {{ t('web.network_detail.node_no_peers_hint') }}</span>
+                                <span><strong>{{ t('web.network_detail.node_no_peers') }}</strong> 鐠?{{ t('web.network_detail.node_no_peers_hint') }}</span>
                             </div>
                             <template v-else>
                             <DataTable :value="nodePeerRows" dataKey="key" size="small" class="console-table node-drawer-desktop-peers" scrollable
@@ -1573,14 +1573,14 @@ const switchTab = async (tab: string) => {
                             </Column>
                             <Column field="ipv4" :header="t('virtual_ipv4')">
                                 <template #body="{ data }">
-                                    <span class="font-mono">{{ data.ipv4 || '—' }}</span>
+                                    <span class="font-mono">{{ data.ipv4 || '闁? }}</span>
                                 </template>
                             </Column>
                             <Column :header="t('web.network_detail.route_cost')"><template #body="{ data }">
                                 {{ routeCostLabel(data.cost) }}
                             </template></Column>
                             <Column :header="t('web.network_detail.conn_type')"><template #body="{ data }">
-                                <span class="font-mono text-xs">{{ data.protocols.join(' / ') || '—' }}</span>
+                                <span class="font-mono text-xs">{{ data.protocols.join(' / ') || '闁? }}</span>
                             </template></Column>
                             <Column :header="t('web.network_detail.path_latency')"><template #body="{ data }">
                                 {{ latencyLabel(data.latencyMs) }}
@@ -1590,11 +1590,11 @@ const switchTab = async (tab: string) => {
                                 <div v-for="peer in nodePeerRows" :key="peer.key" class="node-drawer-mobile-peer">
                                     <div class="node-drawer-mobile-peer-heading">
                                         <strong>{{ peer.hostname || `#${peer.peer_id}` }}</strong>
-                                        <span class="mono-value">{{ peer.ipv4 || '—' }}</span>
+                                        <span class="mono-value">{{ peer.ipv4 || '闁? }}</span>
                                     </div>
                                     <div class="node-drawer-mobile-peer-path">
                                         <span>{{ routeCostLabel(peer.cost) }}</span>
-                                        <span>{{ peer.protocols.join(' / ') || '—' }}</span>
+                                        <span>{{ peer.protocols.join(' / ') || '闁? }}</span>
                                         <span>{{ latencyLabel(peer.latencyMs) }}</span>
                                     </div>
                                 </div>
@@ -1616,7 +1616,7 @@ const switchTab = async (tab: string) => {
                                 {{ latencyLabel(data.path_latency) }}
                             </template></Column>
                             <Column field="proxy_cidrs" :header="t('proxy_cidrs')"><template #body="{ data }">
-                                <span class="font-mono text-xs">{{ (data.proxy_cidrs ?? []).join(', ') || '—' }}</span>
+                                <span class="font-mono text-xs">{{ (data.proxy_cidrs ?? []).join(', ') || '闁? }}</span>
                             </template></Column>
                             <Column field="version" :header="t('web.device.version')"><template #body="{ data }">
                                 <span class="text-xs muted">v{{ (data.version || '?').split('-')[0] }}</span>
@@ -1629,19 +1629,19 @@ const switchTab = async (tab: string) => {
                             :paginator="nodeConnRows.length > 15" :rows="15" tableStyle="min-width: 40rem">
                             <Column field="hostname" :header="t('web.device.hostname')" />
                             <Column :header="t('web.network_detail.conn_type')"><template #body="{ data }">
-                                <span class="font-mono text-xs">{{ data.conn.tunnel?.tunnel_type || '—' }}</span>
+                                <span class="font-mono text-xs">{{ data.conn.tunnel?.tunnel_type || '闁? }}</span>
                             </template></Column>
                             <Column :header="t('web.network_detail.conn_remote')"><template #body="{ data }">
-                                <span class="font-mono text-xs">{{ data.conn.tunnel?.remote_addr?.url ?? '—' }}</span>
+                                <span class="font-mono text-xs">{{ data.conn.tunnel?.remote_addr?.url ?? '闁? }}</span>
                             </template></Column>
                             <Column :header="t('web.network_detail.path_latency')"><template #body="{ data }">
-                                {{ data.conn.stats ? latencyLabel(data.conn.stats.latency_us ? data.conn.stats.latency_us / 1000 : undefined) : '—' }}
+                                {{ data.conn.stats ? latencyLabel(data.conn.stats.latency_us ? data.conn.stats.latency_us / 1000 : undefined) : '闁? }}
                             </template></Column>
                             <Column :header="t('web.network_detail.loss_rate')"><template #body="{ data }">
                                 {{ ((data.conn.loss_rate ?? 0) * 100).toFixed(1) + '%' }}
                             </template></Column>
                             <Column :header="t('web.network_detail.traffic')"><template #body="{ data }">
-                                <span class="font-mono text-xs">↓{{ ((data.conn.stats?.rx_bytes ?? 0) / 1024).toFixed(0) }}K ↑{{ ((data.conn.stats?.tx_bytes ?? 0) / 1024).toFixed(0) }}K</span>
+                                <span class="font-mono text-xs">闁愁偅鎮穥 ((data.conn.stats?.rx_bytes ?? 0) / 1024).toFixed(0) }}K 闁愁偅鍟坽 ((data.conn.stats?.tx_bytes ?? 0) / 1024).toFixed(0) }}K</span>
                             </template></Column>
                         </DataTable>
                         </details>
@@ -1649,7 +1649,7 @@ const switchTab = async (tab: string) => {
                             <summary><span>{{ t('web.network_detail.acl_stats') }}</span><span class="node-drawer-disclosure-count">{{ nodeAclStats?.length }}</span><i class="pi pi-chevron-down" aria-hidden="true"></i></summary>
                         <DataTable :value="nodeAclStats!" size="small" class="console-table" scrollable tableStyle="min-width: 32rem">
                             <Column :header="t('web.network_detail.acl_rule')"><template #body="{ data }">
-                                {{ data.rule?.name || '—' }}
+                                {{ data.rule?.name || '闁? }}
                             </template></Column>
                             <Column :header="t('web.network_detail.acl_packets')"><template #body="{ data }">
                                 {{ data.stat?.packet_count ?? 0 }}
@@ -1687,12 +1687,12 @@ const switchTab = async (tab: string) => {
 
         <!-- node config export dialog -->
         <Dialog v-model:visible="nodeConfigVisible" modal class="console-dialog"
-            :header="`${t('web.network_detail.export_config')} · ${nodeDetailMember?.hostname ?? ''}`"
+            :header="`${t('web.network_detail.export_config')} 鐠?${nodeDetailMember?.hostname ?? ''}`"
             :style="{ width: 'min(48rem, 96vw)' }">
             <ScrollPanel style="height: 60vh">
                 <pre v-if="nodeTomlConfig" class="font-mono text-xs whitespace-pre-wrap">{{ nodeTomlConfig }}</pre>
                 <div v-else-if="nodeTomlConfig === undefined" class="text-center py-6"><ProgressSpinner /></div>
-                <div v-else class="text-center py-6 text-500">—</div>
+                <div v-else class="text-center py-6 text-500">闁?/div>
             </ScrollPanel>
             <template #footer>
                 <Button :label="t('copy_config')" icon="pi pi-copy" text severity="secondary" :disabled="!nodeTomlConfig" @click="copyNodeConfig" />
@@ -1739,7 +1739,7 @@ const switchTab = async (tab: string) => {
     border-bottom: 0;
 }
 
-/* 桌面卡片视图下恢复卡片的独立外观（移动端 .mobile-list 内仍是扁平列表项） */
+/* 婵℃鐭傚浼村础閿涘嫬顣婚悷娆忔濞存ɑ绋夌€ｎ偂鍒掑璺虹Т瀹曢亶鎮ч崶鈺傜暠闁绘瑯鍓涢悵娑欏緞閺嶎剦娼庨柨娑樼墢浜涢柛鏂诲妿椤?.mobile-list 闁告劕鎳嶇划娑㈠及椤栨稑顣虫鐐插暱閸亞鎮伴妸鈹库偓宥夋晬?*/
 .member-card-grid .member-card.member-card {
     border: 1px solid var(--console-border);
     border-radius: 0.75rem;
