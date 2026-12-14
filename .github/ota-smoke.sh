@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $(id -u) == 0 && -f "$1/ota-test.json" && ! -e /run/systemd/system/ota-smoke.service ]]
 base=http://127.0.0.1:11211
-root=$(mktemp -d /opt/ota-smoke.XXXXXX)
+root=$(mktemp -d /root/ota-smoke.XXXXXX)
 unit=ota-smoke.service
 exe=$root/easytier-core
 export ET_OTA_STORAGE=$root ET_OTA_DOWNLOAD_BASE=$base ET_WEB_DB=$1/ota-test.db
@@ -24,6 +24,7 @@ cleanup() {
     kill "$web" || true
 }
 trap cleanup EXIT
+trap 'echo "OTA smoke failure on line $LINENO"' ERR
 cp target/debug/easytier-core "$exe"
 cat > "/run/systemd/system/$unit" <<EOF
 [Service]
@@ -55,8 +56,10 @@ start() {
     api -d "$(jq -nc --arg m "$machine" --arg v "$1" --argjson rollback "$2" '{action:"start",machines:[$m],version:$v,rollback:$rollback}')"
 }
 wait_stage() {
+    local last=
     for _ in {1..90}; do
         stage=$(api | jq -r '.data.tasks[0].stage')
+        if [[ $stage != "$last" ]]; then echo "OTA $stage"; last=$stage; fi
         if [[ $stage == "$1" ]]; then return 0; fi
         case "$stage" in failed|rolled_back|rollback_failed|success) return 1;; esac
         sleep 2

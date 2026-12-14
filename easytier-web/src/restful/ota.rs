@@ -1,8 +1,8 @@
 use super::{AuthSession, ClientManager, authed_user_id};
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{DefaultBodyLimit, Path},
+    body::{Body, to_bytes},
+    extract::{Path, Request},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -344,7 +344,7 @@ async fn upload(
     session: AuthSession,
     h: HeaderMap,
     Path(version): Path<String>,
-    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+    request: Request,
 ) -> Result<Response, Response> {
     let c = access(&session, &h).await?;
     if version.is_empty()
@@ -355,7 +355,9 @@ async fn upload(
     {
         return Err(bad("版本号格式错误"));
     }
-    let bytes = body.map_err(|_| bad("升级文件读取失败或超过 128 MiB"))?;
+    let bytes = to_bytes(request.into_body(), ota::MAX_SIZE)
+        .await
+        .map_err(|_| bad("升级文件读取失败或超过 128 MiB"))?;
     let arch = ota::architecture(&bytes)
         .map_err(|e| bad(&e.to_string()))?
         .to_string();
@@ -366,15 +368,18 @@ async fn upload(
         sha256,
         size: bytes.len() as u64,
     };
+    let tmp = c.dir.join(Uuid::new_v4().to_string());
+    tokio::fs::write(&tmp, bytes).await.map_err(io_error)?;
     let mut d = c.data.lock().unwrap();
     if d.releases
         .iter()
         .any(|p| p.package.sha256 == package.sha256)
     {
+        let _ = fs::remove_file(tmp);
         return Err(bad("文件已存在"));
     }
     let path = c.dir.join(&package.sha256);
-    fs::write(&path, &bytes).map_err(io_error)?;
+    fs::rename(tmp, &path).map_err(io_error)?;
     let result = json!(package);
     d.releases.push(Release {
         package,
@@ -578,38 +583,51 @@ async fn download(Path(token): Path<String>, h: HeaderMap) -> Result<Response, R
         })
         .map(|t| t.package.clone())
         .ok_or_else(invalid)?;
-    let bytes = Bytes::from(
-        tokio::fs::read(c.dir.join(&package.sha256))
-            .await
-            .map_err(io_error)?,
-    );
-    if bytes.len() as u64 != package.size {
+    use tokio::io::AsyncSeekExt;
+    let mut file = tokio::fs::File::open(c.dir.join(&package.sha256))
+        .await
+        .map_err(io_error)?;
+    let size = package.size;
+    if file.metadata().await.map_err(io_error)?.len() != size {
         return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "升级文件大小异常"));
     }
-    let mut response = if let Some(range) = h.get(header::RANGE) {
-        let start = range
+    let mut headers = HeaderMap::new();
+    let mut start = 0;
+    let mut status = StatusCode::OK;
+    if let Some(range) = h.get(header::RANGE) {
+        start = range
             .to_str()
             .ok()
             .and_then(|v| {
                 v.strip_prefix("bytes=")?
                     .strip_suffix('-')?
-                    .parse::<usize>()
+                    .parse::<u64>()
                     .ok()
             })
-            .filter(|n| *n < bytes.len())
+            .filter(|n| *n < size)
             .ok_or_else(|| fail(StatusCode::RANGE_NOT_SATISFIABLE, "下载范围无效"))?;
-        (
-            StatusCode::PARTIAL_CONTENT,
-            [(
-                header::CONTENT_RANGE,
-                format!("bytes {start}-{}/{}", bytes.len() - 1, bytes.len()),
-            )],
-            bytes.slice(start..),
-        )
-            .into_response()
-    } else {
-        bytes.into_response()
-    };
+        file.seek(std::io::SeekFrom::Start(start))
+            .await
+            .map_err(io_error)?;
+        status = StatusCode::PARTIAL_CONTENT;
+        headers.insert(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{}/{size}", size - 1)
+                .parse()
+                .unwrap(),
+        );
+    }
+    headers.insert(header::CONTENT_LENGTH, (size - start).into());
+    headers.insert(
+        header::CONTENT_TYPE,
+        "application/octet-stream".parse().unwrap(),
+    );
+    let mut response = (
+        status,
+        headers,
+        Body::from_stream(tokio_util::io::ReaderStream::with_capacity(file, 65536)),
+    )
+        .into_response();
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         "no-store, no-transform".parse().unwrap(),
@@ -623,10 +641,7 @@ async fn download(Path(token): Path<String>, h: HeaderMap) -> Result<Response, R
 pub(super) fn router() -> Router<Arc<ClientManager>> {
     Router::new()
         .route("/api/v1/ota", get(summary).post(change))
-        .route(
-            "/api/v1/ota/packages/{version}",
-            post(upload).layer(DefaultBodyLimit::max(ota::MAX_SIZE)),
-        )
+        .route("/api/v1/ota/packages/{version}", post(upload))
         .route("/ota-files/{token}", get(download))
 }
 

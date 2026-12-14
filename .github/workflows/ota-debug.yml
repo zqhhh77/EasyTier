@@ -29,7 +29,13 @@ jobs:
         with:
           shared-key: ota-debug
           cache-on-failure: true
+      - uses: actions/cache@v5
+        id: dashboard
+        with:
+          path: easytier-web/frontend/dist
+          key: ota-dashboard-${{ hashFiles('pnpm-lock.yaml', 'easytier-web/frontend/**', 'easytier-web/frontend-lib/**', 'easytier-web/config-generator/**', 'easytier-proto/**', '.github/actions/prepare-pnpm/action.yml') }}
       - uses: ./.github/actions/prepare-pnpm
+        if: steps.dashboard.outputs.cache-hit != 'true'
         with:
           token: ${{ github.token }}
           build-filter: './easytier-web/*'

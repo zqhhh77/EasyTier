@@ -13,7 +13,7 @@ tracing.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, default-features = true, features = ["full"] }
-tokio-util = { workspace = true, features = ["rt"] }
+tokio-util = { workspace = true, features = ["rt", "io"] }
 dashmap.workspace = true
 url.workspace = true
 async-trait.workspace = true

@@ -16,7 +16,7 @@ exe=$(readlink -e "/proc/$pid/exe")
 [[ $exe =~ ^/[a-zA-Z0-9_./-]+$ && -f $exe ]] || exit 1
 parent=$(dirname "$exe")
 while true; do
-    [[ $(stat -c %u "$parent") == 0 && -z $(find "$parent" -maxdepth 0 -perm /022 -print) ]] || { echo "程序路径必须由 root 独占写入" >&2; exit 1; }
+    [[ $(stat -c %u "$parent") == 0 && -z $(find "$parent" -maxdepth 0 -perm /022 -print) ]] || { echo "$parent 必须由 root 独占写入" >&2; exit 1; }
     [[ $parent == / ]] && break
     parent=$(dirname "$parent")
 done
