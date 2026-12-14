@@ -49,7 +49,9 @@ original=$(sha256sum "$exe" | cut -d' ' -f1)
 cp "$exe" "$root/candidate"
 printf 'test build' >> "$root/candidate"
 publish() {
-    sha=$(curl -fsS -b "$root/cookie" -H 'X-OTA-Request: 1' -H 'Content-Type: application/octet-stream' --data-binary "@$root/candidate" "$base/api/v1/ota/packages/$1" | jq -r .data.sha256)
+    response=$(curl -sS -b "$root/cookie" -H 'X-OTA-Request: 1' -H 'Content-Type: application/octet-stream' --data-binary "@$root/candidate" "$base/api/v1/ota/packages/$1")
+    echo "$response"
+    sha=$(jq -er .data.sha256 <<< "$response")
     api -d "$(jq -nc --arg sha "$sha" '{action:"publish",sha256:$sha,notes:"CI"}')"
 }
 start() {

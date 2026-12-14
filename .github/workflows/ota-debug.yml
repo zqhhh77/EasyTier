@@ -44,6 +44,8 @@ jobs:
           OTA_TEST_TMP: ${{ runner.temp }}
       - run: cargo build --locked -p easytier --bin easytier-core -p easytier-web --bin easytier-web --features easytier-web/embed
       - run: |
+          strip target/debug/easytier-core target/debug/easytier-web
+          ls -lh target/debug/easytier-core target/debug/easytier-web
           target/debug/easytier-core --ota-check --config-server udp://127.0.0.1:22020/test
           cp target/debug/easytier-web target/debug/easytier-web-embed
       - name: Verify signed upgrade and rollback on systemd
