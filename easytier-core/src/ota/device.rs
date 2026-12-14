@@ -34,8 +34,7 @@ fn save(path: &Path, value: &impl Serialize) -> Result<()> {
     f.write_all(&serde_json::to_vec(value)?)?;
     f.sync_all()?;
     fs::rename(tmp, path)?;
-    fs::File::open(path.parent().unwrap())?.sync_all()?;
-    Ok(())
+    sync_parent(path)
 }
 
 static CURRENT: OnceLock<String> = OnceLock::new();
@@ -273,7 +272,13 @@ fn prepare(job: &Job, root: &Path) -> Result<()> {
 }
 
 fn sync_parent(exe: &Path) -> Result<()> {
-    fs::File::open(exe.parent().context("程序路径无效")?)?.sync_all()?;
+    let parent = exe.parent().context("程序路径无效")?;
+    fs::File::open(if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    })?
+    .sync_all()?;
     Ok(())
 }
 

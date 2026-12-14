@@ -72,6 +72,7 @@ publish wrong-version
 start wrong-version false
 wait_stage failed
 [[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
+api | jq -e '.data.tasks[0].detail | contains("运行自检失败")'
 printf 'new build' >> "$root/candidate"
 publish "$version"
 start "$version" false
@@ -79,5 +80,15 @@ wait_stage success
 cmp "$exe" "$root/candidate"
 start "$version" true
 wait_stage success
+[[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
+systemctl is-active "$unit"
+# 模拟候选文件通过自检后，正式服务无法启动。
+cat > "/etc/systemd/system/$unit.d/95-simulate-start-failure.conf" <<EOF
+[Service]
+ExecStartPre=/bin/sh -c '! cmp -s $exe $root/candidate'
+EOF
+systemctl daemon-reload
+start "$version" false
+wait_stage rolled_back
 [[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
 systemctl is-active "$unit"
