@@ -530,6 +530,21 @@ export class ApiClient {
         return this.client.defaults.baseURL + '/auth/oidc/login';
     }
 
+    public async parse_config(toml_config: string): Promise<Api.ParseConfigResponse> {
+        try {
+            const response = await this.client.post<any, Api.ParseConfigResponse>('/parse-config', { toml_config });
+            if (response.config) {
+                response.config = NetworkTypes.normalizeNetworkConfig(response.config);
+            }
+            return response;
+        } catch (error) {
+            if (error instanceof AxiosError) {
+                return { error: JSON.stringify(error.response?.data) };
+            }
+            return { error: 'Unknown error: ' + error };
+        }
+    }
+
     public get_remote_client(machine_id: string): Api.RemoteClient {
         return new WebRemoteClient(machine_id, this.client);
     }
