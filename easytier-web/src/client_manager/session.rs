@@ -770,7 +770,7 @@ impl SessionRpcService {
         req: HeartbeatRequest,
         machine_id: uuid::Uuid,
     ) -> rpc_types::error::Result<HeartbeatResponse> {
-        let (notify, runtime_notify) = {
+        let (notify, runtime_notify, ota) = {
             let mut data = self.data.write().await;
             Self::ensure_session_identity_locked(&mut data, &req, machine_id)
                 .map_err(rpc_types::error::Error::from)?;
@@ -782,6 +782,11 @@ impl SessionRpcService {
                 return Err(anyhow::anyhow!("webhook session is invalid").into());
             }
             let failure_notify = Self::update_heartbeat_failed_instance_ids_locked(&mut data, &req);
+            let mut req = req;
+            // 首次心跳可能早于异步鉴权完成，保留设备首次上报的能力。
+            if req.ota_report.is_none() {
+                req.ota_report = data.req.as_ref().and_then(|r| r.ota_report.clone());
+            }
             let runtime_req = Self::store_latest_heartbeat_req(&mut data, req);
             let heartbeat_count = data
                 .heartbeat_count
@@ -803,7 +808,17 @@ impl SessionRpcService {
             }
             let runtime_notify =
                 (authorized && data.storage_token.is_some()).then(|| data.notifier.clone());
-            (notify, runtime_notify)
+            let ota = data
+                .storage_token
+                .as_ref()
+                .filter(|_| Self::runtime_heartbeat_is_current_locked(&data, &runtime_req))
+                .map(|token| (token.user_id, runtime_req));
+            if ota.is_some()
+                && let Some(req) = data.req.as_mut()
+            {
+                req.ota_report = None;
+            }
+            (notify, runtime_notify, ota)
         };
 
         if let Some(notifier) = runtime_notify {
@@ -812,7 +827,14 @@ impl SessionRpcService {
         if let Some(notify) = notify {
             notify.notify_one();
         }
-        Ok(self.heartbeat_response())
+        let mut response = self.heartbeat_response();
+        if let Some((user_id, req)) = ota
+            && let Some(runtime) = Self::heartbeat_runtime_id(&req)
+        {
+            response.ota_command =
+                crate::restful::ota::heartbeat(user_id, machine_id, runtime, &req);
+        }
+        Ok(response)
     }
 
     async fn handle_heartbeat(
