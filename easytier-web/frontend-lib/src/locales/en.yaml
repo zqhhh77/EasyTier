@@ -559,8 +559,11 @@ web:
     proxy_add_suggestion: Add {cidr}
     proxy_remove_suggestion: Remove {cidr}
     proxy_no_suggestions: No shareable local subnet detected; enter one manually
-    proxy_cidr_placeholder: e.g. 192.168.1.1 or 10.0.0.0/16, Enter to add
-    proxy_cidr_invalid: Unrecognized address; enter an IPv4 address or CIDR like 192.168.1.0/24
+    proxy_cidr_placeholder: e.g. 192.168.1.1, 10.0.0.0/16 or 192.168.1.0/24->192.168.2.0/24, Enter to add
+    proxy_cidr_invalid: Unrecognized address; enter an IPv4 address, a CIDR like 192.168.1.0/24, or a mapping like 192.168.1.0/24->192.168.2.0/24 with matching prefixes
+    import_proxy_config: Import Config
+    proxy_import_empty: 'No [[proxy_network]] entries found in the config file'
+    proxy_import_done: Imported {n} subnet proxy entries
     tab_credentials: Credentials
     credentials_hint: Credentials grant temporary devices short-lived access to this network; they expire automatically
     generate_credential: Generate Credential
