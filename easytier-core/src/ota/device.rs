@@ -106,21 +106,23 @@ fn accept(root: &Path, wire: &str, machine: Uuid, runtime: Uuid) -> Result<()> {
             args: env::args().skip(1).collect(),
         };
         save(&root.join("pending"), &job)?;
-        let status = Process::new("systemctl")
-            .args(["start", "--no-block", "easytier-ota.service"])
-            .status();
-        if !status.is_ok_and(|s| s.success()) {
-            fs::remove_file(root.join("pending"))?;
-            save(
-                &root.join("state"),
-                &Report {
-                    id: Some(job.command.id),
-                    stage: "failed".into(),
-                    detail: "无法启动升级服务".into(),
-                    ..Default::default()
-                },
-            )?;
-        }
+        let root = root.to_owned();
+        thread::spawn(move || {
+            if let Err(e) = prepare(&job, &root) {
+                let cancelled = read::<Uuid>(&root.join("cancel")).ok() == Some(job.command.id);
+                let _ = save(
+                    &root.join("state"),
+                    &Report {
+                        id: Some(job.command.id),
+                        stage: if cancelled { "cancelled" } else { "failed" }.into(),
+                        detail: format!("{e:#}"),
+                        ..Default::default()
+                    },
+                );
+                let _ = fs::remove_file(root.join("part"));
+                let _ = fs::remove_file(root.join("pending"));
+            }
+        });
     } else if state.id == Some(cmd.id) && root.join("pending").exists() {
         let job: Job = read(&root.join("pending"))?;
         ensure!(
@@ -163,7 +165,7 @@ fn marker(name: &str, id: Uuid) -> bool {
 }
 fn state(job: &Job, stage: &str, detail: &str) -> Result<()> {
     save(
-        Path::new("state"),
+        &dir().context("未设置升级目录")?.join("state"),
         &Report {
             id: Some(job.command.id),
             stage: stage.into(),
@@ -179,17 +181,23 @@ fn checked(path: &Path, pkg: &Package) -> Result<()> {
     ensure!(architecture(&b)? == env::consts::ARCH, "CPU 架构不兼容");
     Ok(())
 }
-fn prepare(job: &Job, exe: &Path) -> Result<()> {
+fn prepare(job: &Job, root: &Path) -> Result<()> {
     let cmd = &job.command;
-    checked(exe, &job.original)?;
-    let _ = fs::remove_file("part");
+    let exe = env::current_exe()?;
+    checked(&exe, &job.original)?;
+    let part = root.join("part");
+    let _ = fs::remove_file(&part);
     if cmd.action == "rollback" {
-        fs::copy("previous", "part")?;
+        fs::copy(root.join("previous"), &part)?;
     } else {
         state(job, "downloading", "")?;
         for attempt in 0..4 {
-            ensure!(!marker("cancel", cmd.id), "任务已取消");
+            ensure!(
+                read::<Uuid>(&root.join("cancel")).ok() != Some(cmd.id),
+                "任务已取消"
+            );
             let result = Process::new("curl")
+                .current_dir(root)
                 .args([
                     "-q",
                     "--proto",
@@ -219,12 +227,14 @@ fn prepare(job: &Job, exe: &Path) -> Result<()> {
         }
     }
     state(job, "verifying", "")?;
-    checked(Path::new("part"), &cmd.package)?;
-    fs::set_permissions("part", fs::Permissions::from_mode(0o755))?;
-    fs::File::open("part")?.sync_all()?;
+    checked(&part, &cmd.package)?;
+    fs::set_permissions(&part, fs::Permissions::from_mode(0o755))?;
+    fs::File::open(&part)?.sync_all()?;
     state(job, "checking", "")?;
     let output = Process::new("timeout")
-        .args(["-k", "2", "10", "./part", "--ota-check"])
+        .args(["-k", "2", "10"])
+        .arg(&part)
+        .arg("--ota-check")
         .args(&job.args)
         .output()?;
     let expected = format!("OTA1 {} {}", cmd.package.arch, cmd.package.version);
@@ -241,8 +251,20 @@ fn prepare(job: &Job, exe: &Path) -> Result<()> {
     );
     state(job, "ready", "")?;
     for _ in 0..120 {
-        ensure!(!marker("cancel", cmd.id), "任务已取消");
-        if marker("activate", cmd.id) {
+        ensure!(
+            read::<Uuid>(&root.join("cancel")).ok() != Some(cmd.id),
+            "任务已取消"
+        );
+        if read::<Uuid>(&root.join("activate")).ok() == Some(cmd.id) {
+            let status = Process::new("systemd-run")
+                .args(["--collect", "--quiet", "--property=Type=exec"])
+                .arg(format!("--setenv=ET_OTA_DIR={}", root.display()))
+                .arg(format!("--setenv=ET_OTA_EXE={}", exe.display()))
+                .arg(format!("--setenv=ET_OTA_UNIT={}", env::var("ET_OTA_UNIT")?))
+                .arg(exe)
+                .arg("--ota-apply")
+                .status()?;
+            ensure!(status.success(), "无法启动临时切换进程");
             return Ok(());
         }
         thread::sleep(Duration::from_secs(1));
@@ -319,7 +341,11 @@ pub fn run(recover: bool) -> Result<()> {
     let root = dir().context("未设置 ET_OTA_DIR")?;
     env::set_current_dir(&root)?;
     let lock = fs::File::create("lock")?;
-    lock.try_lock()?;
+    match lock.try_lock() {
+        Ok(()) => (),
+        Err(std::fs::TryLockError::WouldBlock) if recover => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
     let pending = Path::new("pending");
     if !pending.exists() {
         return Ok(());
@@ -345,12 +371,14 @@ pub fn run(recover: bool) -> Result<()> {
             state(&job, "failed", "升级准备期间中断")?;
         }
     } else {
-        let result = prepare(&job, &exe).and_then(|()| {
+        let result = (|| -> Result<()> {
+            checked(Path::new("part"), &job.command.package)?;
+            ensure!(marker("activate", job.command.id), "未确认切换");
             checked(&exe, &job.original)?;
             let _ = fs::remove_file("backup");
             fs::hard_link(&exe, "backup")?;
             save(Path::new("switch"), &job.command.id)
-        });
+        })();
         if let Err(e) = result {
             state(
                 &job,

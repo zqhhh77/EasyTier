@@ -5,6 +5,7 @@ import Tooltip from 'primevue/tooltip';
 import { useRoute, useRouter } from 'vue-router';
 import { Utils } from 'easytier-frontend-lib';
 import DeviceDetails from './DeviceDetails.vue';
+import OtaManager from './OtaManager.vue';
 import { useI18n } from 'vue-i18n'
 import ApiClient from '../modules/api';
 import { enrollCommand as buildEnrollCommand } from '../modules/enroll';
@@ -198,6 +199,7 @@ const locationText = (device: Utils.DeviceInfo) => {
             <div>
                 <h1>{{ t('web.device.list') }}</h1>
             </div>
+            <OtaManager v-if="api" :api="api" :devices="deviceList ?? []" />
         </header>
         <section class="console-panel">
             <div class="list-toolbar">

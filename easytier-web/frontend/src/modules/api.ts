@@ -213,6 +213,19 @@ export interface AclPolicyInfo {
 }
 
 export class ApiClient {
+    async ota<T>(body?: object, version?: string): Promise<T> {
+        const response = await this.client.request<unknown, { data: T }>({
+            url: version ? '/ota/packages/' + encodeURIComponent(version) : '/ota',
+            method: body ? 'POST' : 'GET',
+            data: body,
+            headers: {
+                'X-OTA-Request': '1',
+                'Content-Type': version ? 'application/octet-stream' : 'application/json',
+            },
+        });
+        return response.data;
+    }
+
     private client: AxiosInstance;
     private authFailedCb: Function | undefined;
 

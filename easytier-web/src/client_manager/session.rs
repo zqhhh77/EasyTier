@@ -916,7 +916,12 @@ impl SessionRpcService {
         if let Some(notify) = validation_notify {
             notify.notify_one();
         }
-        Ok(self.heartbeat_response())
+        let mut response = self.heartbeat_response();
+        if let Some(runtime) = Self::heartbeat_runtime_id(&runtime_req) {
+            response.ota_command =
+                crate::restful::ota::heartbeat(user_id, machine_id, runtime, &runtime_req);
+        }
+        Ok(response)
     }
 }
 

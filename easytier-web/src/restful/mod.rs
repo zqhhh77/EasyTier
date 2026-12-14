@@ -2,6 +2,7 @@ mod auth;
 pub(crate) mod captcha;
 mod central_network;
 mod network;
+pub(crate) mod ota;
 pub(crate) mod oidc;
 mod rpc;
 mod users;
@@ -361,6 +362,7 @@ impl RestfulServer {
             .route_layer(login_required!(Backend))
             .merge(auth::router().layer(Extension(self.feature_flags.clone())))
             .merge(oidc::router())
+            .merge(ota::router())
             .with_state(self.client_mgr.clone())
             .route(
                 "/api/v1/generate-config",

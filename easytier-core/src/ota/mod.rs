@@ -1,7 +1,8 @@
 //! Linux OTA wire format. Every executable and activation is bound to a signed task.
 use anyhow::{Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use ring::signature::{self, Ed25519KeyPair};
+use ring::signature;
+pub use ring::signature::Ed25519KeyPair;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
