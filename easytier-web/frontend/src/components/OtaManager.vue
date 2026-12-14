@@ -35,7 +35,7 @@ const labels: Record<string, string> = {
 const versions = computed(() => [...new Set(data.value?.releases.filter(p => p.published).map(p => p.version))]);
 const rows = computed(() => props.devices.map(d => {
     const node = data.value?.devices[d.machine_id];
-    const online = !!node && d.online !== false && (data.value!.now - node.seen < 60);
+    const online = !!node && d.online !== false && (data.value!.now - node.seen < 75);
     const task = data.value?.tasks.find(t => t.machine === d.machine_id);
     const active = task && !['success', 'failed', 'cancelled', 'rolled_back', 'rollback_failed'].includes(task.stage);
     const compatible = data.value?.releases.some(p => p.published && p.version === target.value &&
@@ -63,7 +63,10 @@ watch(open, value => {
     if (value) {
         error.value = '';
         void refresh();
-        timer = setInterval(refresh, 4000);
+        timer = setInterval(() => {
+            if (!document.hidden && data.value?.tasks.some(t => !['success','failed','cancelled','rolled_back','rollback_failed'].includes(t.stage)))
+                void refresh();
+        }, 15000);
     }
 });
 onUnmounted(() => clearInterval(timer));
@@ -99,6 +102,7 @@ function pick(event: Event) { file.value = (event.target as HTMLInputElement).fi
     <Dialog v-model:visible="open" modal header="远程升级" :style="{ width: '62rem', maxWidth: '96vw' }">
         <div class="ota">
             <nav>
+                <Button label="刷新" icon="pi pi-refresh" text size="small" @click="refresh" />
                 <Button v-for="name in ['设备升级', '版本管理', '升级记录']" :key="name" :label="name"
                     :text="tab !== name" size="small" @click="tab = name" />
             </nav>

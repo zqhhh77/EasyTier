@@ -72,9 +72,22 @@ struct Device {
 #[derive(Default, Serialize, Deserialize)]
 struct Catalog {
     #[serde(skip)]
+    active: HashMap<Uuid, usize>,
+    #[serde(skip)]
     devices: HashMap<Uuid, Device>,
     releases: Vec<Release>,
     tasks: Vec<Task>,
+}
+impl Catalog {
+    fn index_active(&mut self) {
+        self.active = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.done())
+            .map(|(i, t)| (t.machine, i))
+            .collect();
+    }
 }
 struct Center {
     dir: PathBuf,
@@ -108,11 +121,12 @@ fn center() -> Option<&'static Center> {
                     .unwrap_or_else(|_| url.origin().ascii_serialization());
                 let key = ota::key(&fs::read(dir.join("signing.der"))?)?;
                 let file = dir.join("catalog.json");
-                let data = if file.try_exists()? {
+                let mut data: Catalog = if file.try_exists()? {
                     serde_json::from_slice(&fs::read(file)?)?
                 } else {
                     Catalog::default()
                 };
+                data.index_active();
                 Ok(Center {
                     dir,
                     owner,
@@ -173,29 +187,36 @@ pub(crate) fn heartbeat(
     req: &HeartbeatRequest,
 ) -> Option<String> {
     let c = center().filter(|c| c.owner == user)?;
-    let raw = req.ota_report.as_deref().filter(|s| s.len() < 4096)?;
-    let r: Report = serde_json::from_str(raw).ok()?;
-    if !matches!(r.arch.as_str(), "aarch64" | "x86_64" | "arm") || r.sha256.len() != 64 {
-        return None;
-    }
     let mut data = c.data.lock().ok()?;
-    data.devices.insert(
-        machine,
-        Device {
-            hostname: req.hostname.chars().take(100).collect(),
-            version: req.easytier_version.clone(),
-            runtime,
-            seen: now(),
-            report: r.clone(),
-        },
-    );
-    let i = data
-        .tasks
-        .iter()
-        .position(|t| t.machine == machine && !t.done())?;
+    if let Some(raw) = req.ota_report.as_deref() {
+        if raw.len() > 4096 {
+            return None;
+        }
+        let r: Report = serde_json::from_str(raw).ok()?;
+        if !matches!(r.arch.as_str(), "aarch64" | "x86_64" | "arm") || r.sha256.len() != 64 {
+            return None;
+        }
+        data.devices.insert(
+            machine,
+            Device {
+                hostname: req.hostname.chars().take(100).collect(),
+                version: req.easytier_version.clone(),
+                runtime,
+                seen: now(),
+                report: r,
+            },
+        );
+    }
+    let dev = data
+        .devices
+        .get_mut(&machine)
+        .filter(|d| d.runtime == runtime)?;
+    dev.seen = now();
+    let i = *data.active.get(&machine)?;
     if data.tasks[i].stage == "pending" && !eligible(&data.tasks, i) {
         return None;
     }
+    let r = data.devices.get(&machine)?.report.clone();
     let t = &mut data.tasks[i];
     let old = t.stage.clone();
     let target = req.easytier_version == t.package.version && r.sha256 == t.package.sha256;
@@ -207,7 +228,12 @@ pub(crate) fn heartbeat(
             }
             ""
         } else if old == "cancelling" {
-            "cancel"
+            if now() - t.updated > 120 {
+                t.advance("cancelled", "");
+                ""
+            } else {
+                "cancel"
+            }
         } else if matches!(old.as_str(), "pending" | "sent") {
             t.advance("sent", "");
             if t.rollback { "rollback" } else { "install" }
@@ -254,7 +280,10 @@ pub(crate) fn heartbeat(
         url: format!("{}/ota-files/{}", c.base, t.token),
         expires: now() + 120,
     };
-    if old != t.stage
+    if t.done() {
+        data.active.remove(&machine);
+    }
+    if old != data.tasks[i].stage
         && let Err(e) = c.persist(&data)
     {
         tracing::error!(%e,"OTA 进度保存失败");
@@ -322,7 +351,7 @@ async fn upload(
         || version.len() > 100
         || !version
             .bytes()
-            .all(|v| v.is_ascii_alphanumeric() || b".-_+".contains(&v))
+            .all(|v| v.is_ascii_alphanumeric() || b".-_+~".contains(&v))
     {
         return Err(bad("版本号格式错误"));
     }
@@ -395,7 +424,7 @@ fn schedule(
         let dev = d
             .devices
             .get(&machine)
-            .filter(|dev| now() - dev.seen < 60)
+            .filter(|dev| now() - dev.seen < 75)
             .ok_or_else(|| bad("设备离线或不支持升级"))?;
         if d.tasks
             .iter()
@@ -434,7 +463,10 @@ fn schedule(
             source: dev.runtime,
         });
     }
-    d.tasks.extend(tasks);
+    for t in tasks {
+        d.active.insert(t.machine, d.tasks.len());
+        d.tasks.push(t);
+    }
     Ok(json!({"batch":batch}))
 }
 async fn change(
@@ -515,8 +547,10 @@ async fn change(
             Value::Null
         }
     };
+    d.index_active();
     if let Err(e) = c.persist(&d) {
         d.tasks = old.0;
+        d.index_active();
         d.releases = old.1;
         return Err(io_error(e));
     }
@@ -599,6 +633,26 @@ pub(super) fn router() -> Router<Arc<ClientManager>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn prepare_ci_database() {
+        let Some(path) = env::var_os("OTA_TEST_TMP") else {
+            return;
+        };
+        let root = PathBuf::from(path);
+        let path = root.join("ota-test.db");
+        assert!(!path.exists());
+        let db = crate::db::Db::new(path.display()).await.unwrap();
+        let password = Uuid::new_v4().to_string();
+        let user = db
+            .create_user_and_join_users_group("ota-test", password_auth::generate_hash(&password))
+            .await
+            .unwrap();
+        fs::write(
+            root.join("ota-test.json"),
+            json!({"id":user.id,"username":"ota-test","password":password}).to_string(),
+        )
+        .unwrap();
+    }
     fn fixture() -> (Catalog, Uuid) {
         let machine = Uuid::new_v4();
         let mut d = Catalog::default();

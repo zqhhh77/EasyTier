@@ -312,7 +312,7 @@ fn switch(job: &Job, exe: &Path, unit: &str) -> Result<()> {
             && fs::metadata("healthy")?
                 .modified()?
                 .elapsed()
-                .is_ok_and(|age| age < Duration::from_secs(15))
+                .is_ok_and(|age| age < Duration::from_secs(25))
         {
             checked(exe, &job.command.package)?;
             return Ok(());

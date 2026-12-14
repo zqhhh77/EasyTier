@@ -491,6 +491,8 @@ impl WebClientSession {
 
         tasks.spawn(async move {
             let mut heartbeat_policy = HeartbeatPolicy::default();
+            #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+            let mut last_report = None;
             loop {
                 let heartbeat_started_at = std::time::Instant::now();
                 let Some(controller) = controller.upgrade() else {
@@ -515,7 +517,14 @@ impl WebClientSession {
                 );
 
                 #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
-                crate::ota::device::report(&mut request);
+                {
+                    crate::ota::device::report(&mut request);
+                    if request.ota_report == last_report {
+                        request.ota_report = None;
+                    } else {
+                        last_report = request.ota_report.clone();
+                    }
+                }
                 match client
                     .heartbeat(heartbeat_policy.controller(), request)
                     .await

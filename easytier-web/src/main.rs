@@ -127,7 +127,7 @@ struct Cli {
     #[arg(
         long,
         env = "ET_HEARTBEAT_MIN_RESPONSE_MS",
-        default_value = "3500",
+        default_value = "15000",
         help = t!("cli.heartbeat_min_response_ms").to_string(),
     )]
     heartbeat_min_response_ms: u64,
@@ -135,7 +135,7 @@ struct Cli {
     #[arg(
         long,
         env = "ET_HEARTBEAT_TIMEOUT_MS",
-        default_value = "15000",
+        default_value = "45000",
         help = t!("cli.heartbeat_timeout_ms").to_string(),
     )]
     heartbeat_timeout_ms: u64,
