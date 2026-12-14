@@ -230,54 +230,6 @@ const addProxyCidr = () => {
     proxyCidrInput.value = '';
 };
 
-// Import a TOML config file and merge its [[proxy_network]] entries into the
-// member's proxy_cidrs list. cidr/mapped_cidr pairs become "real->mapped".
-const proxyImportFile = ref<HTMLInputElement | null>(null);
-const importProxyConfig = () => {
-    proxyImportFile.value?.click();
-};
-
-const handleProxyImportFile = (event: Event) => {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-        try {
-            const toml = e.target?.result?.toString();
-            if (!toml) return;
-            const resp = await api?.parse_config(toml);
-            if (resp?.error) {
-                throw resp.error;
-            }
-            const parsed = resp?.config?.proxy_cidrs ?? [];
-            if (parsed.length === 0) {
-                toast.add({ severity: 'warn', summary: t('web.network_detail.import_proxy_config'),
-                    detail: t('web.network_detail.proxy_import_empty'), life: 4000 });
-                return;
-            }
-            let added = 0;
-            for (const cidr of parsed) {
-                const converted = toNetworkCidr(cidr);
-                if (converted === null) {
-                    throw new Error(t('web.network_detail.proxy_cidr_invalid') + ': ' + cidr);
-                }
-                if (!editProxyCidrs.value.includes(converted)) {
-                    editProxyCidrs.value.push(converted);
-                    added++;
-                }
-            }
-            toast.add({ severity: 'success', summary: t('web.network_detail.import_proxy_config'),
-                detail: t('web.network_detail.proxy_import_done', { n: added }), life: 3000 });
-        } catch (error: any) {
-            toast.add({ severity: 'error', summary: t('web.network_detail.import_proxy_config'),
-                detail: String(error ?? ''), life: 5000 });
-        }
-        input.value = '';
-    };
-    reader.readAsText(file);
-};
-
 const openEditMember = (member: CentralNetworkMember) => {
     editingMember.value = member;
     editTab.value = 'basic';
@@ -1448,11 +1400,7 @@ const switchTab = async (tab: string) => {
                                         @keydown.enter.prevent="onProxyCidrEnter" />
                                     <Button icon="pi pi-plus" :label="t('web.common.add')" severity="secondary" outlined size="small"
                                         :aria-label="t('web.common.add')" @click="addProxyCidr" />
-                                    <Button icon="pi pi-upload" :label="t('web.network_detail.import_proxy_config')" severity="secondary" outlined size="small"
-                                        :aria-label="t('web.network_detail.import_proxy_config')" @click="importProxyConfig" />
                                 </div>
-                                <input ref="proxyImportFile" type="file" accept=".toml,text/plain" class="hidden"
-                                    @change="handleProxyImportFile" />
                             </div>
                         </div>
                     </TabPanel>

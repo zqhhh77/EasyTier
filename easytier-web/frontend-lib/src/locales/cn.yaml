@@ -561,9 +561,6 @@ web:
     proxy_no_suggestions: 未检测到可共享的本机网段，可手动输入
     proxy_cidr_placeholder: 例如 192.168.1.1、10.0.0.0/16 或 192.168.1.0/24->192.168.2.0/24，回车添加
     proxy_cidr_invalid: 无法识别的地址，请输入 IPv4 地址、CIDR（如 192.168.1.0/24）或映射（如 192.168.1.0/24->192.168.2.0/24，两侧掩码需一致）
-    import_proxy_config: 导入配置
-    proxy_import_empty: '配置文件中未找到 [[proxy_network]] 条目'
-    proxy_import_done: 已导入 {n} 条子网代理
     tab_credentials: 临时凭证
     credentials_hint: 凭证用于临时设备短期接入本网络，到期自动失效
     generate_credential: 生成凭证
