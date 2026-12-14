@@ -1490,7 +1490,7 @@ const switchTab = async (tab: string) => {
 
         <!-- member advanced config: edit as TOML -->
         <Dialog v-model:visible="memberConfigFileDialog" modal class="console-dialog"
-            :header="t('web.network_detail.advanced_config')" :style="{ width: 'min(52rem, 96vw) }" :maximizable="true">
+            :header="t('web.network_detail.advanced_config')" :style="{ width: '48rem' }">
             <div v-if="memberConfigTextLoading" class="flex justify-center py-6"><ProgressSpinner /></div>
             <div v-else class="flex flex-col gap-2">
                 <div class="flex gap-2">
