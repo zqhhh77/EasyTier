@@ -87,20 +87,75 @@ sudo systemctl is-active easytier-web-embed.service
 - Web 默认协商 15 秒周期和 45 秒 RPC 超时。显式配置优先，超时至少比周期大 5 秒。旧客户端沿用兼容响应策略。
 - 设备首次上线和 OTA 状态变化时携带完整报告。无变化时沿用普通心跳，设备实例变化仍会提前上报。Web 仅在升级窗口可见且有任务时每 15 秒刷新。
 
-## 3. 每台设备首次启用
+## 3. 在 /opt/easytier 全新部署设备端
 
-先按原部署方式安装本分支编译的基础版 easytier-core，确认服务正常上线。旧程序缺少 OTA 能力，首次安装需使用原有运维通道。确保没有多个服务共用同一个程序文件。脚本从现有服务主进程读取实际程序路径和参数，检查程序路径由 root 控制并直接运行自检。
+以下步骤在每台 Linux 设备上执行一次。使用一个 `easytier.service` 运行 Core，升级时由 systemd 临时启动切换进程。首次配置会重启服务，建议保留独立运维通道。
 
-将脚本和公钥复制到设备，例如放在 `/root/enable-ota.sh` 和 `/root/public.key`。先对照管理端输出核对公钥摘要。重启时连接会短暂中断，首次接入建议保留独立运维通道。
+### 3.1 安装程序、初始化脚本和公钥
+
+先将对应设备架构的 `easytier-core`、仓库中的 [enable-ota.sh](../script/enable-ota.sh) 和第 2 节生成的 `public.key` 放到设备上的同一临时目录。进入该目录执行以下命令。管理端私钥 `signing.der` 始终留在管理服务器。
 
 ```bash
-sudo sha256sum /root/public.key
-sudo bash /root/enable-ota.sh easytier.service /root/public.key
-sudo systemctl restart easytier.service
-sudo systemctl status easytier.service
+sudo install -d -o root -g root -m 0755 /opt/easytier
+sudo install -o root -g root -m 0755 easytier-core enable-ota.sh /opt/easytier/
+sudo install -o root -g root -m 0600 public.key /opt/easytier/public.key
+sudo sha256sum /opt/easytier/public.key
+/opt/easytier/easytier-core --ota-check --config-server udp://115.28.184.80:22020/tdt
 ```
 
-将 easytier.service 换成实际服务名，包括可能的实例名。脚本为原服务写入 90-easytier-ota.conf，保留 ExecStart、设备身份和原有配置。设备程序若为 /opt/easytier/easytier-core，则工作目录为 /opt/easytier/easytier-core.ota，需允许执行文件、创建硬链接并与原程序处于同一文件系统。
+确认公钥摘要与管理端一致，程序输出 `OTA1`、设备架构和完整版本号后再继续。`/opt/easytier` 及上级目录须归 root 所有，组用户和其他用户不能写入。安装目录所在文件系统需允许执行程序和创建硬链接。
+
+### 3.2 创建服务并设置开机自启
+
+以下命令创建 `/etc/systemd/system/easytier.service`。使用其他配置服务器或账号时，请同步调整自检命令和 `ExecStart` 中的地址。
+
+```bash
+sudo tee /etc/systemd/system/easytier.service >/dev/null <<'EOF'
+[Unit]
+Description=EasyTier Core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/easytier
+ExecStart=/opt/easytier/easytier-core --config-server udp://115.28.184.80:22020/tdt
+Restart=always
+RestartSec=5
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now easytier.service
+sudo systemctl is-active easytier.service
+```
+
+确认返回 `active` 且设备已出现在 Web 设备列表。初始化脚本会读取运行中主进程的路径和参数，因此需要先启动 Core。
+
+### 3.3 启用 OTA 并验收
+
+```bash
+sudo bash /opt/easytier/enable-ota.sh easytier.service /opt/easytier/public.key
+sudo systemctl restart easytier.service
+sudo systemctl status easytier.service --no-pager
+sudo systemctl cat easytier.service
+sudo ls -lah /opt/easytier/easytier-core.ota/
+```
+
+脚本自动生成 `/etc/systemd/system/easytier.service.d/90-easytier-ota.conf`。在 `systemctl cat` 输出中核对以下配置，无需手动再写一次。
+
+```ini
+[Service]
+Environment=ET_OTA_DIR=/opt/easytier/easytier-core.ota
+Environment=ET_OTA_UNIT=easytier.service
+Environment=ET_OTA_EXE=/opt/easytier/easytier-core
+ExecStartPre=/opt/easytier/easytier-core.ota/updater --ota-recover
+```
+
+设备自动维护 `/opt/easytier/easytier-core.ota/`。首次启用后应看到 `public.key` 和 `updater`，任务文件和历史版本在升级时生成。
 
 | 文件 | 用途 |
 | --- | --- |
