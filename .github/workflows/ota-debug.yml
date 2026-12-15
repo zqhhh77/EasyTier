@@ -17,6 +17,7 @@ jobs:
     env:
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_PROFILE_DEV_DEBUG: 0
+      OTA_BASELINE: f6d3dc345d0e7c8fe2368d8f6a6dea277f6a532d
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/prepare-build
@@ -48,8 +49,25 @@ jobs:
           ls -lh target/debug/easytier-core target/debug/easytier-web
           target/debug/easytier-core --ota-check --config-server udp://127.0.0.1:22020/test
           cp target/debug/easytier-web target/debug/easytier-web-embed
-      - name: Verify signed upgrade and rollback on systemd
-        run: sudo bash .github/ota-smoke.sh "$RUNNER_TEMP"
+      - uses: actions/cache@v5
+        id: baseline
+        with:
+          path: ${{ runner.temp }}/baseline-core
+          key: ota-ubuntu24-x86_64-${{ env.OTA_BASELINE }}
+      - name: Build pinned device Core on cache miss
+        if: steps.baseline.outputs.cache-hit != 'true'
+        run: |
+          git fetch --depth=1 origin "$OTA_BASELINE"
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$OTA_BASELINE"
+          cd "$RUNNER_TEMP/baseline"
+          cargo build --locked -p easytier --bin easytier-core
+          strip -o "$RUNNER_TEMP/baseline-core" target/debug/easytier-core
+          chmod +x "$RUNNER_TEMP/baseline-core"
+      - name: Verify cross-version upgrade and rollback on systemd
+        run: |
+          sudo bash .github/ota-smoke.sh "$RUNNER_TEMP" "$OTA_BASELINE" | tee "$RUNNER_TEMP/ota.log"
+          grep -E '^## OTA |^- .*通过' "$RUNNER_TEMP/ota.log" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - uses: actions/upload-artifact@v5
         with:
           name: ota-linux-x86_64-debug

@@ -25,7 +25,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'echo "OTA smoke failure on line $LINENO"' ERR
-cp target/debug/easytier-core "$exe"
+cp "$1/baseline-core" "$exe"
 cat > "/run/systemd/system/$unit" <<EOF
 [Service]
 ExecStart=$exe --config-server udp://127.0.0.1:22020/ota-test
@@ -44,9 +44,24 @@ for _ in {1..40}; do
     sleep 1
 done
 [[ $machine != null ]]
-version=$(api | jq -r '.data.devices[].version')
+old=$(api | jq -er '.data.devices[].version')
+[[ $old == *"${2:0:8}"* ]]
+version=$(target/debug/easytier-core --ota-check --config-server udp://127.0.0.1:22020/test | awk '/^OTA1 x86_64 / {print $3}')
+[[ -n $version && $version != "$old" ]]
+echo "## OTA 跨版本回归 $old → $version"
 original=$(sha256sum "$exe" | cut -d' ' -f1)
-cp "$exe" "$root/candidate"
+cp target/debug/easytier-core "$root/candidate"
+verify_device() {
+    local sha
+    sha=$(sha256sum "$2" | cut -d' ' -f1)
+    cmp "$exe" "$2"
+    systemctl is-active --quiet "$unit"
+    api | jq -e --arg m "$machine" --arg v "$1" --arg sha "$sha" '
+        .data | (.devices|keys)==[$m] and .tasks[0].machine==$m and
+        .devices[$m].version==$v and .devices[$m].report.sha256==$sha' >/dev/null
+    echo "- $3通过，设备 $machine 运行 $1"
+}
+baseline=$1/baseline-core
 printf 'test build' >> "$root/candidate"
 publish() {
     response=$(curl -sS -b "$root/cookie" -H 'X-OTA-Request: 1' -H 'Content-Type: application/octet-stream' --data-binary "@$root/candidate" "$base/api/v1/ota/packages/$1")
@@ -73,15 +88,16 @@ start wrong-version false
 wait_stage failed
 [[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
 api | jq -e '.data.tasks[0].detail | contains("运行自检失败")'
-printf 'new build' >> "$root/candidate"
+verify_device "$old" "$baseline" 错误版本拦截
+cp target/debug/easytier-core "$root/candidate"
 publish "$version"
 start "$version" false
 wait_stage success
-cmp "$exe" "$root/candidate"
+verify_device "$version" "$root/candidate" 跨版本升级
 start "$version" true
 wait_stage success
 [[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
-systemctl is-active "$unit"
+verify_device "$old" "$baseline" 手动回滚
 # 模拟候选文件通过自检后，正式服务无法启动。
 cat > "/etc/systemd/system/$unit.d/95-simulate-start-failure.conf" <<EOF
 [Service]
@@ -91,4 +107,4 @@ systemctl daemon-reload
 start "$version" false
 wait_stage rolled_back
 [[ $(sha256sum "$exe" | cut -d' ' -f1) == "$original" ]]
-systemctl is-active "$unit"
+verify_device "$old" "$baseline" 启动失败自动回滚

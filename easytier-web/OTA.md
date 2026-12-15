@@ -70,4 +70,6 @@ sudo systemctl status easytier.service
 
 ## 调试
 
-推送 ota-debug 或手动运行 OTA Linux debug。工作流仅构建 Linux x86_64 调试版，在隔离的 Ubuntu 运行器中使用本地测试账号和服务验证升级流程。ARM 设备需使用对应目标重新构建。
+将待测提交推送到 ota-debug 分支触发 OTA Linux debug。工作流进入仓库默认分支后，也可在 Actions 中选择 Run workflow 和待测分支。重新运行旧记录会测试旧提交。
+
+Ubuntu x86_64 运行器用当前提交构建 Web 和目标 Core，用固定提交 f6d3dc34 的 Core 模拟已部署设备。首次运行或缓存失效时构建旧版，按完整提交哈希缓存。工作流检查错误版本拦截、跨版本升级、手动回滚和正式启动失败后的自动回滚，每次核对设备身份、上报版本、摘要、实际文件和服务状态。结果见运行记录的 Summary。仅在调整兼容性基准时更新工作流中的 OTA_BASELINE。ARM 设备需使用对应目标另行验证。
