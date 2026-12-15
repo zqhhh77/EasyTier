@@ -1,13 +1,51 @@
-# Linux 远程升级
+# EasyTier Linux OTA 部署与维护
+
+**首次部署**先升级管理端、配置签名密钥和账号，再选一台设备安装支持 OTA 的 Core 并启用公钥。确认该设备可以升级和回滚后，再按架构分批接入其他设备。
+
+**日常发版**在「设备管理 → 远程升级 → 版本管理」从电脑任意目录选择文件上传。**更新后台**只替换 Web 程序，保留原数据库、密钥、升级目录和服务配置。两种操作都不需要重新生成密钥。
+
+| 位置 | 部署内容 | 需要保留 |
+| --- | --- | --- |
+| 管理服务器 | `easytier-web-embed`，包含管理页面 | 现有 Web 数据库、服务参数和整个 `ET_OTA_STORAGE` 目录 |
+| Linux 设备 | 对应架构的 `easytier-core`、[启用脚本](../script/enable-ota.sh)、32 字节公钥 | 原服务、设备身份文件、配置和程序旁的 `.ota` 目录 |
+| 管理员电脑 | 浏览器和待上传的 Linux 可执行文件 | 按架构区分文件，记录对应版本和 SHA256 |
+
+## 1. 部署前核对
 
 适用于原生 Linux、Ubuntu 和 Debian，要求 systemd 直接以 root 运行单个 easytier-core，使用 --config-server 连接本机用户体系的 Web 服务。当前支持小端 x86_64、AArch64 和 32 位 ARM。设备需具备 curl、timeout、systemd-run 和正确的系统时间。
 
-## 管理端准备
+| 配置项 | 本文示例 | 核对方式 |
+| --- | --- | --- |
+| 设备启动参数 | `--config-server udp://115.28.184.80:22020/tdt` | 沿用设备原参数，UDP 连接负责管理指令 |
+| 下载地址 | `http://115.28.184.80:11211` | 11211 是默认示例，填写设备可访问的 Web 地址，文件通过 HTTP 或 HTTPS 下载 |
+| Web 服务名 | `easytier-web-embed.service` | 替换为管理机上实际运行 Web 的单元名 |
+| 设备服务名 | `easytier.service` | 可能为 `easytier@default.service` 等实例名 |
+| OTA 用户 ID | `1` | 查询当前 Web 数据库，使用设备所属账号的数字 ID |
+
+在两端分别用 `systemctl list-units --type=service --all '*easytier*'` 查找服务，用 `systemctl cat 服务名` 核对启动路径、参数和工作目录。设备的 UDP 管理连接正常时，仍需单独确认下载地址可达。可从设备执行以下检查。
+
+```bash
+curl -fsS --connect-timeout 5 -o /dev/null http://115.28.184.80:11211/
+command -v curl timeout systemd-run
+uname -m
+```
+
+AMD64 和 Intel 64 对应 `x86_64`，ARM64 对应 `aarch64`。32 位 ARM 还需匹配设备 ABI 和运行库。32 位 x86 暂不支持。最终以运行中 Core 上报的架构及候选程序自检结果为准。
+
+## 2. 首次配置管理端
+
+将支持 OTA 的 `easytier-web-embed` 部署到原服务使用的位置。先核对现有数据库路径，避免因切换工作目录创建空库。若服务没有显式指定数据库，默认文件名为 `et.db`。在该数据库执行只读查询。
+
+```sql
+SELECT id, username FROM users WHERE username = 'tdt';
+```
+
+### 生成签名密钥
 
 以运行 easytier-web-embed 的系统用户创建专用可写目录和 Ed25519 密钥。目录应位于 Web 静态文件目录之外。已有签名密钥时保留原文件。
 
 ```bash
-set -eu
+set -euo pipefail
 umask 077
 dir=/var/lib/easytier-web/ota
 mkdir -p "$dir"
@@ -16,12 +54,15 @@ if [ ! -e "$dir/signing.der" ]; then
     openssl genpkey -algorithm ED25519 -outform DER -out "$dir/signing.der"
 fi
 openssl pkey -inform DER -in "$dir/signing.der" -pubout -outform DER | tail -c 32 > "$dir/public.key"
-wc -c "$dir/public.key"
+test "$(wc -c < "$dir/public.key")" -eq 32
+sha256sum "$dir/public.key"
 ```
 
 只将 32 字节的 public.key 通过可信渠道分发给设备。妥善备份 signing.der。持有私钥或管理账号的人能在设备上部署以 root 权限运行的程序。
 
-在 Web 原服务中配置以下环境变量，重启 Web。示例中的数字 1 要换成设备所属账号在 users 表的实际 id。仅此账号能进行 OTA 操作。每个账号使用独立存储目录和密钥。
+### 配置 Web 服务
+
+运行 `sudo systemctl edit easytier-web-embed.service`，写入以下内容。将数字 1 换成上一步查询到的 ID。当前每个 Web 进程只允许一个指定账号管理 OTA。
 
 ```ini
 [Service]
@@ -32,18 +73,29 @@ Environment=ET_HEARTBEAT_MIN_RESPONSE_MS=15000
 Environment=ET_HEARTBEAT_TIMEOUT_MS=45000
 ```
 
-下载地址填写设备能访问的实际 HTTP 或 HTTPS 地址。若浏览器通过不同域名或端口访问，另设 ET_OTA_ORIGIN 为浏览器地址的协议、主机和端口，不带路径或末尾斜杠。推荐 HTTPS。反向代理需转发 /api/v1/ota 和 /ota-files/，允许所需的上传大小和 Range 请求。服务端单文件上限 128 MiB。
+若浏览器通过不同域名或端口访问，另设 `ET_OTA_ORIGIN` 为浏览器地址的协议、主机和端口，不带路径或末尾斜杠。推荐 HTTPS。反向代理需转发 `/api/v1/ota` 及其子路径和 `/ota-files/`，允许所需的上传大小和 Range 请求。服务端单文件上限 128 MiB。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart easytier-web-embed.service
+sudo systemctl is-active easytier-web-embed.service
+```
+
+使用指定账号登录并打开「设备管理 → 远程升级」。确认能加载版本管理和升级记录。首次部署时列表可以为空。
 
 - 上传包存储在 ET_OTA_STORAGE 下，以 SHA256 为文件名。catalog.json 保存版本、任务、下载凭证和历史。一个目录仅供一个 Web 进程使用。
 - Web 默认协商 15 秒周期和 45 秒 RPC 超时。显式配置优先，超时至少比周期大 5 秒。旧客户端沿用兼容响应策略。
 - 设备首次上线和 OTA 状态变化时携带完整报告。无变化时沿用普通心跳，设备实例变化仍会提前上报。Web 仅在升级窗口可见且有任务时每 15 秒刷新。
 
-## 设备首次启用
+## 3. 每台设备首次启用
 
 先按原部署方式安装本分支编译的基础版 easytier-core，确认服务正常上线。旧程序缺少 OTA 能力，首次安装需使用原有运维通道。确保没有多个服务共用同一个程序文件。脚本从现有服务主进程读取实际程序路径和参数，检查程序路径由 root 控制并直接运行自检。
 
+将脚本和公钥复制到设备，例如放在 `/root/enable-ota.sh` 和 `/root/public.key`。先对照管理端输出核对公钥摘要。重启时连接会短暂中断，首次接入建议保留独立运维通道。
+
 ```bash
-sudo bash script/enable-ota.sh easytier.service /root/public.key
+sudo sha256sum /root/public.key
+sudo bash /root/enable-ota.sh easytier.service /root/public.key
 sudo systemctl restart easytier.service
 sudo systemctl status easytier.service
 ```
@@ -58,7 +110,9 @@ sudo systemctl status easytier.service
 | pending、state、switch | 本次任务、进度和未提交的切换标记 |
 | backup、previous | 切换前备份和上一个可手动恢复的版本 |
 
-## 执行升级
+**验收**在「设备升级」页刷新，确认原设备 ID、运行版本、架构和网络实例正常。首次上报需等待鉴权和心跳完成。设备显示「未上报 OTA 能力」时先排查，暂缓批量升级。
+
+## 4. 日常升级与手动回滚
 
 1. 在设备列表打开「远程升级」，进入「版本管理」。选择本地 Linux easytier-core 文件，填写程序实际版本。可信构建机器上可运行 `./easytier-core --ota-check --config-server udp://127.0.0.1:22020/test` 查看最后一项版本字符串。不要在服务器上执行来源不明的上传文件。
 2. 核对文件架构和 SHA256 后发布。同一版本每种架构只允许一个已发布文件。
@@ -68,8 +122,36 @@ sudo systemctl status easytier.service
 6. 新进程需要以原设备身份重新连接、恢复原运行实例、收到签名心跳确认并稳定运行 30 秒。120 秒内未通过则恢复旧文件。断电后原服务在启动前检查未完成的切换。可在「升级记录」查看设备上报的状态及原因。
 7. 升级成功后可从设备行选择手动回滚。回滚同样进行文件校验、自检和健康确认。
 
-## 调试
+## 5. 更新管理后台
+
+1. 对待发布的提交运行下方跨版本回归。确认任务记录中没有正在切换或等待健康确认的设备，避免 Web 停机触发设备回滚。
+2. 记录原 Web 服务的运行用户、工作目录、数据库路径和环境变量。停服后备份旧 Web 程序、数据库及其 SQLite 辅助文件、整个 OTA 目录和 systemd 配置。备份需限制访问。
+3. 替换原路径下的 `easytier-web-embed`，保留原权限和参数，再启动服务。尤其要保留 `signing.der`，换用新私钥后旧设备将拒绝签名。
+4. 登录确认设备重新上线、历史版本和任务可查。选一台旧设备验证升级与回滚。若后台启动异常，检查日志与数据库迁移情况，必要时停服后恢复配套备份。设备页的「回滚」只恢复设备 Core。
+
+### 跨版本 CI
 
 将待测提交推送到 ota-debug 分支触发 OTA Linux debug。工作流进入仓库默认分支后，也可在 Actions 中选择 Run workflow 和待测分支。重新运行旧记录会测试旧提交。
 
 Ubuntu x86_64 运行器用当前提交构建 Web 和目标 Core，用固定提交 f6d3dc34 的 Core 模拟已部署设备。首次运行或缓存失效时构建旧版，按完整提交哈希缓存。工作流检查错误版本拦截、跨版本升级、手动回滚和正式启动失败后的自动回滚，每次核对设备身份、上报版本、摘要、实际文件和服务状态。结果见运行记录的 Summary。仅在调整兼容性基准时更新工作流中的 OTA_BASELINE。ARM 设备需使用对应目标另行验证。
+
+查看[工作流配置](../.github/workflows/ota-debug.yml)、[联调脚本](../.github/ota-smoke.sh)和[已通过的跨版本测试记录](https://github.com/zqhhh77/EasyTier/actions/runs/49431534879)。调试产物为 Linux x86_64，保留 3 天。
+
+## 6. 故障定位
+
+| 现象 | 优先检查 |
+| --- | --- |
+| 提示无升级权限或 OTA 未启用 | 核对用户 ID、浏览器来源、Web 运行用户对目录的读写权限和签名私钥。修改配置后重启 Web |
+| 设备在线但未上报 OTA 能力 | 核对实际服务名、基础版自检结果、原服务是否加载 `90-easytier-ota.conf`，并检查公钥与 `updater` 是否存在 |
+| 文件下载失败 | 从设备检查下载地址、代理转发、证书和磁盘空间，确认任务仍有效 |
+| 签名错误或任务过期 | 比对两端公钥 SHA256，检查两端时间，确认后台更新时沿用了原私钥 |
+| 运行自检失败 | 对照完整版本字符串，包括提交号和日期。检查架构、动态加载器、运行库与目录执行权限 |
+| 已自动回滚 | 查看「升级记录」里的失败原因，检查服务启动日志、原设备身份、管理连接及网络实例恢复情况 |
+| 回滚失败或重启后仍离线 | 通过独立运维通道检查服务及 `.ota` 目录，保留状态文件和备份，避免覆盖正在恢复的任务 |
+
+分别在管理服务器和设备上查看最近日志。对外分享前遮盖配置服务器令牌、下载凭证等敏感内容。
+
+```bash
+sudo journalctl -u easytier-web-embed.service -n 100 --no-pager
+sudo journalctl -u easytier.service -n 100 --no-pager
+```
