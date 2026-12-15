@@ -1,5 +1,5 @@
 //! Linux OTA wire format. Every executable and activation is bound to a signed task.
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::signature;
 pub use ring::signature::Ed25519KeyPair;
@@ -57,6 +57,65 @@ pub fn architecture(data: &[u8]) -> Result<&'static str> {
         "ELF 加载段无效"
     );
     Ok(arch)
+}
+
+// ELF32 和 ELF64 的节表偏移及字段宽度不同，所有文件偏移都需先校验。
+pub fn embedded_version<'a>(data: &'a [u8], arch: &str) -> Result<Option<&'a str>> {
+    fn field(buf: &[u8], offset: usize, width: usize) -> Result<usize> {
+        let value = buf.get(offset..offset + width).context("ELF 节表不完整")?;
+        let mut bytes = [0; 8];
+        bytes[..width].copy_from_slice(value);
+        Ok(usize::try_from(u64::from_le_bytes(bytes))?)
+    }
+    let (word, table, fields, stride) = match data.get(4) {
+        Some(1) => (4, 32, 46, 40),
+        Some(2) => (8, 40, 58, 64),
+        _ => bail!("ELF 位数无效"),
+    };
+    let start = field(data, table, word)?;
+    let count = field(data, fields + 2, 2)?;
+    if start == 0 && count == 0 {
+        return Ok(None);
+    }
+    let names = field(data, fields + 4, 2)?;
+    ensure!(
+        field(data, fields, 2)? == stride && count > 0 && names < count && start > 0,
+        "ELF 节表无效"
+    );
+    let sections = data
+        .get(start..)
+        .and_then(|b| b.get(..count * stride))
+        .context("ELF 节表越界")?;
+    if names == 0 {
+        return Ok(None);
+    }
+    let section = |entry: &[u8]| -> Result<&'a [u8]> {
+        let offset = field(entry, 8 + 2 * word, word)?;
+        let size = field(entry, 8 + 3 * word, word)?;
+        data.get(offset..)
+            .and_then(|b| b.get(..size))
+            .context("ELF 节内容越界")
+    };
+    let strings = section(&sections[names * stride..])?;
+    let mut version = None;
+    for entry in sections.chunks_exact(stride) {
+        let name = strings.get(field(entry, 0, 4)?..).context("ELF 节名越界")?;
+        if !name.starts_with(b".easytier.ota\0") {
+            continue;
+        }
+        ensure!(version.is_none(), "存在重复的 OTA 版本信息");
+        let info = section(entry)?;
+        ensure!(info.len() <= 256, "OTA 版本信息过长");
+        let (v, target) = std::str::from_utf8(info)?
+            .split_once('\n')
+            .context("OTA 版本信息无效")?;
+        ensure!(
+            target.starts_with(arch) && target.contains("-linux-"),
+            "编译目标与文件架构不一致"
+        );
+        version = Some(v);
+    }
+    Ok(version)
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -361,6 +361,12 @@ async fn upload(
     let arch = ota::architecture(&bytes)
         .map_err(|e| bad(&e.to_string()))?
         .to_string();
+    if let Some(actual) =
+        ota::embedded_version(&bytes, &arch).map_err(|_| bad("升级包的 ELF 节表或版本信息无效"))?
+        && actual != version
+    {
+        return Err(bad("填写的版本号与升级包内置版本不一致"));
+    }
     let sha256 = ota::digest(&bytes);
     let package = Package {
         arch,

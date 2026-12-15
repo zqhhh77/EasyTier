@@ -3,6 +3,7 @@ import { computed, ref, onUnmounted, watch } from 'vue';
 import { Button, Dialog, InputText } from 'primevue';
 import type { Utils } from 'easytier-frontend-lib';
 import type ApiClient from '../modules/api';
+import { inspectCore } from '../modules/ota';
 
 interface Package { arch: string; version: string; sha256: string; size: number }
 interface Release extends Package { published: boolean; notes: string }
@@ -23,6 +24,9 @@ const selected = ref<string[]>([]);
 const version = ref('');
 const target = ref('');
 const file = ref<File>();
+const info = ref<Awaited<ReturnType<typeof inspectCore>>>();
+const uploadMessage = ref('');
+const uploading = ref(false);
 const busy = ref(false);
 const error = ref('');
 const tab = ref('设备升级');
@@ -70,11 +74,11 @@ watch(open, value => {
     }
 });
 onUnmounted(() => clearInterval(timer));
-async function change(body: object, uploadVersion?: string) {
+async function change(body: object) {
     busy.value = true;
     error.value = '';
     try {
-        await props.api.ota(body, uploadVersion);
+        await props.api.ota(body);
         if ('action' in body && body.action === 'start') {
             selected.value = [];
             tab.value = '升级记录';
@@ -94,7 +98,49 @@ function start(machines: string[], rollback = false) {
 function remove(p: Release) {
     if (window.confirm('确认删除 ' + p.version + ' / ' + p.arch + '？')) void change({ action: 'delete', sha256: p.sha256 });
 }
-function pick(event: Event) { file.value = (event.target as HTMLInputElement).files?.[0]; }
+function resetFile() {
+    file.value = undefined;
+    info.value = undefined;
+    version.value = '';
+    uploadMessage.value = '';
+}
+watch([open, tab], resetFile);
+async function pick(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const selected = input.files?.[0];
+    resetFile();
+    error.value = '';
+    if (!selected) return;
+    file.value = selected;
+    try {
+        const result = await inspectCore(selected);
+        if (file.value !== selected) return;
+        info.value = result;
+        version.value = result.version;
+    } catch (e) {
+        if (file.value !== selected) return;
+        resetFile();
+        input.value = '';
+        error.value = e instanceof Error ? e.message : '文件读取失败，请重新选择';
+    }
+}
+async function upload(event: Event) {
+    if (!file.value || !info.value || busy.value) return;
+    const form = event.currentTarget as HTMLFormElement;
+    const actual = info.value.version || version.value.trim();
+    if (!actual) { error.value = '旧版程序请填写完整版本号'; return; }
+    busy.value = uploading.value = true;
+    error.value = '';
+    try {
+        const pkg = await props.api.ota<Package>(file.value, actual);
+        resetFile();
+        form.reset();
+        uploadMessage.value = '上传成功，' + pkg.version + ' / ' + pkg.arch + '，请核对后发布。';
+    } catch (e: any) {
+        error.value = e.response?.data?.message ?? (e.response?.status === 413 ? '上传文件超过服务端大小限制' : '上传失败，请检查网络和服务端日志');
+    } finally { busy.value = uploading.value = false; }
+    await refresh();
+}
 </script>
 
 <template>
@@ -126,12 +172,23 @@ function pick(event: Event) { file.value = (event.target as HTMLInputElement).fi
                     </table>
                 </section>
                 <section v-else-if="tab === '版本管理'">
-                    <div class="tools">
-                        <InputText v-model.trim="version" placeholder="程序实际版本号" aria-label="版本号" />
-                        <input type="file" aria-label="Linux easytier-core 文件" @change="pick" />
-                        <Button size="small" label="上传" :disabled="!version || !file || busy" @click="file && change(file, version)" />
-                    </div>
-                    <p>上传 Linux easytier-core 可执行文件，最大 128 MiB。核对识别结果后发布。</p>
+                    <form class="tools" @submit.prevent="upload">
+                        <input type="file" required :disabled="busy" aria-label="Linux easytier-core 文件" @change="pick" />
+                        <label v-if="info">版本号
+                            <InputText v-model="version" required :readonly="!!info.version" :disabled="busy"
+                                :placeholder="info.version ? '' : '请填写完整版本号'" aria-label="版本号" />
+                        </label>
+                        <Button size="small" type="submit" :label="uploading ? '上传中…' : '上传'" :loading="uploading" :disabled="!info || busy" />
+                    </form>
+                    <p role="status">
+                        <template v-if="info && file">
+                            Linux · {{ info.target || info.arch }} · {{ (file.size / 1048576).toFixed(2) }} MiB
+                            <span v-if="info.version"> · 已自动识别版本 {{ info.version }}</span>
+                            <strong v-else> · 旧包没有内置版本，请手动填写完整版本号后上传。</strong>
+                        </template>
+                        <template v-else-if="file">正在识别文件…</template>
+                        <template v-else>{{ uploadMessage || '请选择解压后的 Linux easytier-core，最大 128 MiB。新版自动识别版本，旧版需要手填。' }}</template>
+                    </p>
                     <table>
                         <thead><tr><th>版本</th><th>架构</th><th>文件</th><th>状态</th><th>操作</th></tr></thead>
                         <tbody><tr v-for="p in data.releases" :key="p.sha256">

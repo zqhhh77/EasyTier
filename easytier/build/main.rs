@@ -114,6 +114,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    println!(
+        "cargo:rustc-env=EASYTIER_BUILD_TARGET={}",
+        env::var("TARGET")?
+    );
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     // enable thunk-rs when target os is windows and arch is x86_64 or i686

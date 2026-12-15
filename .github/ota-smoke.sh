@@ -62,7 +62,11 @@ verify_device() {
     echo "- $3通过，设备 $machine 运行 $1"
 }
 baseline=$1/baseline-core
-printf 'test build' >> "$root/candidate"
+response=$(curl -sS -b "$root/cookie" -H 'X-OTA-Request: 1' -H 'Content-Type: application/octet-stream' --data-binary "@$root/candidate" "$base/api/v1/ota/packages/wrong-version")
+jq -e '.code == 400 and (.message | contains("内置版本"))' <<< "$response"
+echo "- 上传阶段拦截伪造版本通过"
+# 去掉新节，验证旧包仍能手动上传并由设备在切换前拒绝错误版本。
+objcopy --remove-section=.easytier.ota "$root/candidate"
 publish() {
     response=$(curl -sS -b "$root/cookie" -H 'X-OTA-Request: 1' -H 'Content-Type: application/octet-stream' --data-binary "@$root/candidate" "$base/api/v1/ota/packages/$1")
     echo "$response"

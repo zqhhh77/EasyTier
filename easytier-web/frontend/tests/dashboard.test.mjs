@@ -191,6 +191,54 @@ for (const [configured, expected] of [
     });
 }
 
+test('OTA reads a Linux Core version, clears stale versions and accepts legacy packages', async t => {
+    const { page } = await open(t, '/h/deviceList');
+    const version = '2.7.1-abcd1234-20261215';
+    const payload = Buffer.alloc(512);
+    payload.set([127, 69, 76, 70, 2, 1, 1]);
+    payload.writeUInt16LE(2, 16);
+    payload.writeUInt16LE(183, 18);
+    payload.writeUInt32LE(64, 40);
+    payload.writeUInt16LE(64, 58);
+    payload.writeUInt16LE(3, 60);
+    payload.writeUInt16LE(1, 62);
+    payload.writeUInt32LE(256, 128 + 24);
+    payload.writeUInt32LE(32, 128 + 32);
+    payload.write('.easytier.ota', 257);
+    payload.writeUInt32LE(1, 192);
+    payload.writeUInt32LE(288, 192 + 24);
+    payload.writeUInt32LE(payload.write(version + '\naarch64-unknown-linux-musl', 288), 192 + 32);
+    const choose = buffer => page.getByLabel('Linux easytier-core 文件').setInputFiles({
+        name: 'easytier-core', mimeType: 'application/octet-stream', buffer,
+    });
+    await page.route('**/api/v1/ota', route => route.fulfill({ json: { code: 200, message: '查询成功', data: {
+        releases: [], devices: {}, tasks: [], now: 0,
+    } } }));
+    await page.route('**/api/v1/ota/packages/*', route => {
+        assert.equal(new URL(route.request().url()).pathname, '/api/v1/ota/packages/' + version);
+        assert.deepEqual(route.request().postDataBuffer(), payload);
+        return route.fulfill({ json: { code: 200, message: '上传成功', data: { version, arch: 'aarch64' } } });
+    });
+    await page.getByRole('button', { name: '远程升级' }).click();
+    await page.getByRole('button', { name: '版本管理' }).click();
+    await choose(payload);
+    const field = page.getByRole('textbox', { name: '版本号' });
+    await page.getByText('已自动识别版本', { exact: false }).waitFor();
+    assert.equal(await field.inputValue(), version);
+    assert.equal(await field.isEditable(), false);
+    const legacy = Buffer.from(payload);
+    legacy.fill(0, 40, 64);
+    await choose(legacy);
+    await page.getByText(/旧包没有内置版本/).waitFor();
+    assert.equal(await field.inputValue(), '');
+    assert.equal(await field.isEditable(), true);
+    await choose(Buffer.from('zip'));
+    await page.getByText(/文件过小/).waitFor();
+    await choose(payload);
+    await page.getByRole('button', { name: '上传', exact: true }).click();
+    await page.getByText(/上传成功/).waitFor();
+});
+
 test('device search, sort, expansion and routed drawer survive reload and history', async t => {
     const { page } = await open(t, '/h/deviceList');
     const table = page.locator('.desktop-list');

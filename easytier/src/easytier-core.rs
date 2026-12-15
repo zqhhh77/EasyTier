@@ -1,5 +1,22 @@
 use easytier::core;
 
+// 仅在 Core 二进制写入版本和编译目标，管理端无需运行上传文件。
+#[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+#[used]
+#[unsafe(link_section = ".easytier.ota")]
+static OTA_INFO: [u8; easytier::common::constants::EASYTIER_VERSION.len()
+    + 1
+    + env!("EASYTIER_BUILD_TARGET").len()] = {
+    const VERSION: &[u8] = easytier::common::constants::EASYTIER_VERSION.as_bytes();
+    const TARGET: &[u8] = env!("EASYTIER_BUILD_TARGET").as_bytes();
+    let mut bytes = [0; VERSION.len() + 1 + TARGET.len()];
+    let (version, rest) = bytes.split_at_mut(VERSION.len());
+    version.copy_from_slice(VERSION);
+    rest[0] = b'\n';
+    rest.split_at_mut(1).1.copy_from_slice(TARGET);
+    bytes
+};
+
 #[cfg(all(feature = "mimalloc", not(feature = "jemalloc")))]
 use mimalloc::MiMalloc;
 
@@ -33,5 +50,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    #[cfg(all(target_os = "linux", feature = "ring-crypto"))]
+    std::hint::black_box(&OTA_INFO);
     core::main().await
 }
