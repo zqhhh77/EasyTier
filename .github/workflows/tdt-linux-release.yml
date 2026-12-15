@@ -1,0 +1,170 @@
+name: TDT Linux Release
+run-name: TDT Linux Release · ${{ github.ref_name }}
+on:
+  push:
+    tags: ['tdt-build/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      web: ${{ steps.select.outputs.web }}
+    steps:
+      # tdt-build/<编号> 默认双架构全包。高级格式为 tdt-build/<架构>/<程序>/[no-ota/]<编号>。
+      - id: select
+        run: |
+          tag=${GITHUB_REF_NAME#tdt-build/}
+          if [[ $tag != */* ]]; then tag=linux/both/$tag; fi
+          if [[ ! $tag =~ ^(linux|amd64|arm64|armv7hf|all)/(both|core|web)/(no-ota/)?[A-Za-z0-9._-]+$ ]]; then
+            echo '::error::标签示例 tdt-build/001 或 tdt-build/arm64/core/001'
+            exit 1
+          fi
+          arch=${BASH_REMATCH[1]}
+          part=${BASH_REMATCH[2]}
+          check=true
+          if [[ -n ${BASH_REMATCH[3]} ]]; then check=false; fi
+          echo "matrix=$(jq -cn --arg a "$arch" --arg p "$part" --argjson check "$check" '
+            {include: [
+              {name:"amd64", target:"x86_64-unknown-linux-musl", os:"ubuntu-24.04", alloc:"jemalloc"},
+              {name:"arm64", target:"aarch64-unknown-linux-musl", os:"ubuntu-24.04-arm", alloc:"mimalloc"},
+              {name:"armv7hf", target:"armv7-unknown-linux-musleabihf", os:"ubuntu-24.04", alloc:"jemalloc"}
+            ] | map(. + {
+              test: ($check and .name=="amd64"),
+              part: (if $a=="all" or .name==$a or ($a=="linux" and .name!="armv7hf") then $p else "none" end)
+            }) | map(select(.test or .part!="none"))}')" >> "$GITHUB_OUTPUT"
+          web=true
+          if [[ $part == core && $check == false ]]; then web=false; fi
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "目标 $arch · 程序 $part · AMD64 跨版本 OTA 回归 $check · 提交 $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  dashboard:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/prepare-pnpm
+        with:
+          token: ${{ github.token }}
+          build-filter: './easytier-web/*'
+      - uses: actions/upload-artifact@v5
+        with:
+          name: tdt-dashboard
+          path: easytier-web/frontend/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [plan, dashboard]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.dashboard.result == 'success' || needs.dashboard.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.target }}
+      PART: ${{ matrix.part }}
+      OTA: ${{ matrix.test }}
+      OTA_BASELINE: f6d3dc345d0e7c8fe2368d8f6a6dea277f6a532d
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/prepare-build
+        with:
+          target: ${{ matrix.target }}
+          gui: false
+          pnpm: false
+          token: ${{ github.token }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tdt-release-${{ matrix.target }}
+          cache-on-failure: true
+      - uses: actions/download-artifact@v4
+        if: matrix.test || matrix.part != 'core'
+        with:
+          name: tdt-dashboard
+          path: easytier-web/frontend/dist
+      - uses: mlugg/setup-zig@v2
+        if: matrix.name == 'armv7hf'
+        with:
+          version: 0.16.0
+      - uses: taiki-e/install-action@v2
+        if: matrix.name == 'armv7hf'
+        with:
+          tool: cargo-zigbuild@0.23.2
+      - name: Build Linux release binaries
+        run: |
+          build=build
+          if [[ $TARGET == armv7-* ]]; then build=zigbuild; fi
+          args=()
+          if [[ $OTA == true || $PART != web ]]; then
+            args+=(-p easytier --bin easytier-core --features easytier/${{ matrix.alloc }})
+          fi
+          if [[ $OTA == true || $PART != core ]]; then
+            args+=(-p easytier-web --bin easytier-web --features easytier-web/embed)
+          fi
+          cargo "$build" --locked --release --target "$TARGET" "${args[@]}"
+          dir=target/$TARGET/release
+          if [[ $OTA == true || $PART != core ]]; then
+            mv "$dir/easytier-web" "$dir/easytier-web-embed"
+          fi
+          if [[ $TARGET != armv7-* ]]; then
+            if [[ $PART != web || $OTA == true ]]; then
+              "$dir/easytier-core" --ota-check --config-server udp://127.0.0.1:22020/test | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            if [[ $PART != core || $OTA == true ]]; then "$dir/easytier-web-embed" --help >/dev/null; fi
+          fi
+      - uses: actions/cache@v5
+        if: matrix.test
+        id: baseline
+        with:
+          path: ${{ runner.temp }}/baseline-core
+          key: ota-ubuntu24-x86_64-${{ env.OTA_BASELINE }}
+      - name: Build pinned OTA baseline
+        if: matrix.test && steps.baseline.outputs.cache-hit != 'true'
+        run: |
+          git fetch --depth=1 origin "$OTA_BASELINE"
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$OTA_BASELINE"
+          cd "$RUNNER_TEMP/baseline"
+          cargo build --locked -p easytier --bin easytier-core
+          strip -o "$RUNNER_TEMP/baseline-core" target/debug/easytier-core
+          chmod +x "$RUNNER_TEMP/baseline-core"
+      - name: Test the release pair with an older device
+        if: matrix.test
+        env:
+          OTA_TEST_TMP: ${{ runner.temp }}
+        run: |
+          cargo test --locked -p easytier-web --features embed --bin easytier-web ota::tests
+          # 联调脚本从 target/debug 读取二进制，使用本次待发布文件。
+          cp target/"$TARGET"/release/easytier-{core,web-embed} target/debug/
+          sudo bash .github/ota-smoke.sh "$RUNNER_TEMP" "$OTA_BASELINE" | tee "$RUNNER_TEMP/ota.log"
+          grep -E '^## OTA |^- .*通过' "$RUNNER_TEMP/ota.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect selected programs
+        if: matrix.part != 'none'
+        run: |
+          mkdir out
+          if [[ $PART != web ]]; then cp "target/$TARGET/release/easytier-core" out/; fi
+          if [[ $PART != core ]]; then cp "target/$TARGET/release/easytier-web-embed" out/; fi
+          cd out
+          sha256sum easytier-* | tee SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        if: matrix.part != 'none'
+        with:
+          name: tdt-linux-${{ matrix.name }}-${{ github.sha }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
