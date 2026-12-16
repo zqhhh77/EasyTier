@@ -156,9 +156,9 @@ sudo sha256sum /opt/tdt-sdwan/public.key
 
 确认公钥摘要与管理端一致，程序输出 `OTA1`、设备架构和完整版本号后再继续。`/opt/tdt-sdwan` 及上级目录须归 root 所有，组用户和其他用户不能写入。安装目录所在文件系统需允许执行程序和创建硬链接。
 
-### 3.2 创建服务并设置开机自启
+### 3.2 创建服务、指定设备上报名称并设置开机自启
 
-以下命令创建 `/etc/systemd/system/tdt-sdwan.service`。使用其他配置服务器或账号时，请同步调整自检命令和 `ExecStart` 中的地址。
+以下命令创建 `/etc/systemd/system/tdt-sdwan.service`。执行前将 `ET_HOSTNAME` 的示例值 `TDT-001` 换成本机的设备编号。该设置不会修改 Linux 系统主机名。若要沿用系统主机名，删除整行 `Environment=ET_HOSTNAME=TDT-001`。使用其他配置服务器或账号时，请同步调整自检命令和 `ExecStart` 中的地址。
 
 ```bash
 sudo tee /etc/systemd/system/tdt-sdwan.service >/dev/null <<'EOF'
@@ -171,6 +171,7 @@ Wants=network-online.target
 Type=simple
 User=root
 WorkingDirectory=/opt/tdt-sdwan
+Environment=ET_HOSTNAME=TDT-001
 ExecStart=/opt/tdt-sdwan/tdt-sdwan --config-server udp://tdtwan.tdtchina.cn:22020/tdt
 Restart=always
 RestartSec=5
@@ -185,6 +186,15 @@ sudo systemctl is-active tdt-sdwan.service
 ```
 
 确认返回 `active` 且设备已出现在 Web 设备列表。初始化脚本会读取运行中主进程的路径和参数，因此需要先启动 Core。
+
+**后续改名**时，修改 `/etc/systemd/system/tdt-sdwan.service` 中的 `ET_HOSTNAME` 值，然后执行以下命令。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart tdt-sdwan.service
+```
+
+设备重新上线后，在 Web 设备列表核对上报的主机名。若已设置设备别名，列表优先显示别名，主机名显示在别名下方。
 
 ### 3.3 启用 OTA 并验收
 
