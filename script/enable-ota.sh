@@ -4,7 +4,7 @@ umask 077
 
 # 在运行 OTA 基础版本的设备上执行，沿用现有服务和启动参数。
 if [[ $EUID != 0 || $# != 2 || ! $1 =~ ^[a-zA-Z0-9_.@-]+\.service$ || $1 == -* ]]; then
-    echo "用法 sudo bash enable-ota.sh easytier.service public.key" >&2
+    echo "用法 sudo bash enable-ota.sh tdt-sdwan.service public.key" >&2
     exit 1
 fi
 unit=$1

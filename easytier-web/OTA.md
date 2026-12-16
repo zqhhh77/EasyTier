@@ -19,10 +19,10 @@
 | 设备启动参数 | `--config-server udp://115.28.184.80:22020/tdt` | 沿用设备原参数，UDP 连接负责管理指令 |
 | 下载地址 | `http://115.28.184.80:11211` | 11211 是默认示例，填写设备可访问的 Web 地址，文件通过 HTTP 或 HTTPS 下载 |
 | Web 服务名 | `easytier-web-embed.service` | 替换为管理机上实际运行 Web 的单元名 |
-| 设备服务名 | `easytier.service` | 可能为 `easytier@default.service` 等实例名 |
+| 设备服务名 | `tdt-sdwan.service` | 运行 `/opt/tdt-sdwan/tdt-sdwan` |
 | OTA 用户 ID | `1` | 查询当前 Web 数据库，使用设备所属账号的数字 ID |
 
-在两端分别用 `systemctl list-units --type=service --all '*easytier*'` 查找服务，用 `systemctl cat 服务名` 核对启动路径、参数和工作目录。设备的 UDP 管理连接正常时，仍需单独确认下载地址可达。可从设备执行以下检查。
+在两端分别用 `systemctl list-units --type=service --all '*easytier*' 'tdt-sdwan.service'` 查找服务，用 `systemctl cat 服务名` 核对启动路径、参数和工作目录。设备的 UDP 管理连接正常时，仍需单独确认下载地址可达。可从设备执行以下检查。
 
 ```bash
 curl -fsS --connect-timeout 5 -o /dev/null http://115.28.184.80:11211/
@@ -137,40 +137,41 @@ sudo /opt/easytier/easytier-core --config-server udp://127.0.0.1:22020/tdt
 - Web 默认协商 15 秒周期和 45 秒 RPC 超时。显式配置优先，超时至少比周期大 5 秒。旧客户端沿用兼容响应策略。
 - 设备首次上线和 OTA 状态变化时携带完整报告。无变化时沿用普通心跳，设备实例变化仍会提前上报。Web 仅在升级窗口可见且有任务时每 15 秒刷新。
 
-## 3. 在 /opt/easytier 全新部署设备端
+## 3. 在 /opt/tdt-sdwan 全新部署设备端
 
-以下步骤在每台 Linux 设备上执行一次。使用一个 `easytier.service` 运行 Core，升级时由 systemd 临时启动切换进程。首次配置会重启服务，建议保留独立运维通道。
+以下步骤在每台 Linux 设备上执行一次。使用一个 `tdt-sdwan.service` 运行 Core，升级时由 systemd 临时启动切换进程。首次配置会重启服务，建议保留独立运维通道。
 
 ### 3.1 安装程序、初始化脚本和公钥
 
 先将对应设备架构的 `easytier-core`、仓库中的 [enable-ota.sh](../script/enable-ota.sh) 和第 2 节生成的 `public.key` 放到设备上的同一临时目录。进入该目录执行以下命令。管理端私钥 `signing.der` 始终留在管理服务器。
 
 ```bash
-sudo install -d -o root -g root -m 0755 /opt/easytier
-sudo install -o root -g root -m 0755 easytier-core enable-ota.sh /opt/easytier/
-sudo install -o root -g root -m 0600 public.key /opt/easytier/public.key
-sudo sha256sum /opt/easytier/public.key
-/opt/easytier/easytier-core --ota-check --config-server udp://115.28.184.80:22020/tdt
+sudo install -d -o root -g root -m 0755 /opt/tdt-sdwan
+sudo install -o root -g root -m 0755 easytier-core /opt/tdt-sdwan/tdt-sdwan
+sudo install -o root -g root -m 0755 enable-ota.sh /opt/tdt-sdwan/
+sudo install -o root -g root -m 0600 public.key /opt/tdt-sdwan/public.key
+sudo sha256sum /opt/tdt-sdwan/public.key
+/opt/tdt-sdwan/tdt-sdwan --ota-check --config-server udp://115.28.184.80:22020/tdt
 ```
 
-确认公钥摘要与管理端一致，程序输出 `OTA1`、设备架构和完整版本号后再继续。`/opt/easytier` 及上级目录须归 root 所有，组用户和其他用户不能写入。安装目录所在文件系统需允许执行程序和创建硬链接。
+确认公钥摘要与管理端一致，程序输出 `OTA1`、设备架构和完整版本号后再继续。`/opt/tdt-sdwan` 及上级目录须归 root 所有，组用户和其他用户不能写入。安装目录所在文件系统需允许执行程序和创建硬链接。
 
 ### 3.2 创建服务并设置开机自启
 
-以下命令创建 `/etc/systemd/system/easytier.service`。使用其他配置服务器或账号时，请同步调整自检命令和 `ExecStart` 中的地址。
+以下命令创建 `/etc/systemd/system/tdt-sdwan.service`。使用其他配置服务器或账号时，请同步调整自检命令和 `ExecStart` 中的地址。
 
 ```bash
-sudo tee /etc/systemd/system/easytier.service >/dev/null <<'EOF'
+sudo tee /etc/systemd/system/tdt-sdwan.service >/dev/null <<'EOF'
 [Unit]
-Description=EasyTier Core
+Description=TDT SD-WAN
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/easytier
-ExecStart=/opt/easytier/easytier-core --config-server udp://115.28.184.80:22020/tdt
+WorkingDirectory=/opt/tdt-sdwan
+ExecStart=/opt/tdt-sdwan/tdt-sdwan --config-server udp://115.28.184.80:22020/tdt
 Restart=always
 RestartSec=5
 LimitNOFILE=1048576
@@ -179,8 +180,8 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
-sudo systemctl enable --now easytier.service
-sudo systemctl is-active easytier.service
+sudo systemctl enable --now tdt-sdwan.service
+sudo systemctl is-active tdt-sdwan.service
 ```
 
 确认返回 `active` 且设备已出现在 Web 设备列表。初始化脚本会读取运行中主进程的路径和参数，因此需要先启动 Core。
@@ -188,32 +189,36 @@ sudo systemctl is-active easytier.service
 ### 3.3 启用 OTA 并验收
 
 ```bash
-sudo bash /opt/easytier/enable-ota.sh easytier.service /opt/easytier/public.key
-sudo systemctl restart easytier.service
-sudo systemctl status easytier.service --no-pager
-sudo systemctl cat easytier.service
-sudo ls -lah /opt/easytier/easytier-core.ota/
+sudo bash /opt/tdt-sdwan/enable-ota.sh tdt-sdwan.service /opt/tdt-sdwan/public.key
+sudo systemctl restart tdt-sdwan.service
+sudo systemctl status tdt-sdwan.service --no-pager
+sudo systemctl cat tdt-sdwan.service
+sudo ls -lah /opt/tdt-sdwan/tdt-sdwan.ota/
 ```
 
-脚本自动生成 `/etc/systemd/system/easytier.service.d/90-easytier-ota.conf`。在 `systemctl cat` 输出中核对以下配置，无需手动再写一次。
+脚本自动生成 `/etc/systemd/system/tdt-sdwan.service.d/90-easytier-ota.conf`。在 `systemctl cat` 输出中核对以下配置，无需手动再写一次。
 
 ```ini
 [Service]
-Environment=ET_OTA_DIR=/opt/easytier/easytier-core.ota
-Environment=ET_OTA_UNIT=easytier.service
-Environment=ET_OTA_EXE=/opt/easytier/easytier-core
-ExecStartPre=/opt/easytier/easytier-core.ota/updater --ota-recover
+Environment=ET_OTA_DIR=/opt/tdt-sdwan/tdt-sdwan.ota
+Environment=ET_OTA_UNIT=tdt-sdwan.service
+Environment=ET_OTA_EXE=/opt/tdt-sdwan/tdt-sdwan
+ExecStartPre=/opt/tdt-sdwan/tdt-sdwan.ota/updater --ota-recover
 ```
 
-设备自动维护 `/opt/easytier/easytier-core.ota/`。首次启用后应看到 `public.key` 和 `updater`，任务文件和历史版本在升级时生成。
+设备自动维护 `/opt/tdt-sdwan/tdt-sdwan.ota/`。首次启用后应看到 `public.key` 和 `updater`，任务文件和历史版本在升级时生成。后续仍上传构建产物 `easytier-core`，升级和回滚沿用设备上的 `tdt-sdwan` 文件名和服务名。
 
 | 文件 | 用途 |
 | --- | --- |
 | public.key | 验证管理端签名 |
 | updater | 基础程序硬链接，供原服务 ExecStartPre 在中断后恢复 |
-| part | 下载和自检使用的候选程序 |
+| `part` | 下载和自检使用的候选程序，无扩展名 |
+| `previous.new` | 更新 `previous` 时使用的临时文件 |
+| `restore` | 回滚时用于恢复原程序的临时文件 |
 | pending、state、switch | 本次任务、进度和未提交的切换标记 |
 | backup、previous | 切换前备份和上一个可手动恢复的版本 |
+
+设备将升级包下载到 `/opt/tdt-sdwan/tdt-sdwan.ota/part`。校验和自检通过后，切换程序将 `part` 原子重命名为 `/opt/tdt-sdwan/tdt-sdwan`，替换当前程序。回滚时，`restore` 也会替换到同一路径。切换期间请勿手动改名或删除这些文件。
 
 **验收**在「设备升级」页刷新，确认原设备 ID、运行版本、架构和网络实例正常。首次上报需等待鉴权和心跳完成。设备显示「未上报 OTA 能力」时先排查，暂缓批量升级。
 
@@ -258,5 +263,5 @@ Ubuntu x86_64 运行器用当前提交构建 Web 和目标 Core，用固定提�
 
 ```bash
 sudo journalctl -u easytier-web-embed.service -n 100 --no-pager
-sudo journalctl -u easytier.service -n 100 --no-pager
+sudo journalctl -u tdt-sdwan.service -n 100 --no-pager
 ```
