@@ -97,6 +97,14 @@ const selectedDevices = ref<Utils.DeviceInfo[]>([]);
 
 const memberDeviceIds = computed(() => new Set((members.value ?? []).map((member) => member.device_id)));
 
+// 控制台内统一显示名：主机名覆盖优先，其次设备别名，最后设备上报的主机名。
+const memberDisplayName = (member: CentralNetworkMember) =>
+    member.hostname_override || member.alias || member.hostname || member.device_id;
+
+// 设备列表中显示名下方会展示上报主机名；这里复用同一规则，保持网络内显示一致。
+const memberSecondaryName = (member: CentralNetworkMember) =>
+    member.hostname && member.hostname !== memberDisplayName(member) ? member.hostname : '';
+
 const openAddMember = async () => {
     try {
         const machines = await api?.list_machines() ?? [];
@@ -146,7 +154,7 @@ const addMembers = async () => {
 const removeMember = (member: CentralNetworkMember) => {
     confirm.require({
         header: t('web.network_detail.remove_member'),
-        message: t('web.network_detail.remove_member_confirm', { device: member.hostname ?? member.device_id }),
+        message: t('web.network_detail.remove_member_confirm', { device: memberDisplayName(member) }),
         acceptLabel: t('web.common.confirm'),
         rejectLabel: t('web.common.cancel'),
         accept: async () => {
@@ -623,7 +631,7 @@ const downloadNodeConfig = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${nodeDetailMember.value.hostname ?? nodeDetailMember.value.device_id}.toml`;
+    a.download = `${memberDisplayName(nodeDetailMember.value)}.toml`;
     a.click();
     URL.revokeObjectURL(url);
 };
@@ -633,6 +641,38 @@ const nodeRoutes = ref<NodeRouteInfo[] | undefined>(undefined);
 const nodePeers = ref<NodePeerInfo[] | undefined>(undefined);
 const nodeAclStats = ref<NodeAclRuleStat[] | undefined>(undefined);
 const nodeDetailError = ref<string | undefined>(undefined);
+
+// 节点详情来自运行中的 Core，其中的对等节点、路由和连接携带各节点自己
+// 上报的原始主机名；展示时按虚拟 IP（优先）或原始主机名解析为控制台显示名。
+const nodePeerDisplayNames = computed(() => {
+    const byIpv4 = new Map<string, string>();
+    const byHostname = new Map<string, string>();
+    for (const member of members.value ?? []) {
+        const name = memberDisplayName(member);
+        for (const ipv4 of [member.runtime_virtual_ipv4, member.virtual_ipv4, member.allocated_ipv4]) {
+            const ip = ipv4?.split('/')[0]?.trim();
+            if (ip && !byIpv4.has(ip)) byIpv4.set(ip, name);
+        }
+        for (const hostname of [member.hostname, member.hostname_override]) {
+            if (hostname && !byHostname.has(hostname)) byHostname.set(hostname, name);
+        }
+    }
+    return { byIpv4, byHostname };
+});
+
+const nodePeerDisplayName = (hostname: string | undefined, ipv4?: string) => {
+    const { byIpv4, byHostname } = nodePeerDisplayNames.value;
+    return (ipv4 && byIpv4.get(ipv4)) || (hostname && byHostname.get(hostname)) || hostname || '';
+};
+
+// 临时设备与凭据在线节点使用带前缀长度的 IPv4 字符串，同样按 IP 解析为控制台显示名。
+const peerDisplayName = (hostname?: string | null, ipv4?: string | null) =>
+    nodePeerDisplayName(hostname ?? undefined, ipv4?.split('/')[0]?.trim());
+
+const temporaryPeerRows = computed(() => (temporaryPeers.value ?? []).map(peer => ({
+    ...peer,
+    displayName: peerDisplayName(peer.hostname, peer.ipv4),
+})));
 
 const ipv4ToString = (addr?: { address?: { addr?: number } } | null) => {
     const value = addr?.address?.addr;
@@ -696,7 +736,7 @@ const nodePeerRows = computed(() => {
         rows.set(route.peer_id, {
             key: String(route.peer_id),
             peer_id: route.peer_id,
-            hostname: route.hostname,
+            hostname: nodePeerDisplayName(route.hostname, ip),
             ipv4: ip ? `${ip}/${addr?.network_length ?? 24}` : '',
             cost: route.cost,
             protocols: [],
@@ -728,14 +768,25 @@ const nodePeerRows = computed(() => {
     return [...rows.values()].sort((a, b) => a.hostname.localeCompare(b.hostname));
 });
 
+// 路由表同样用控制台显示名替代节点上报的原始主机名。
+const nodeRouteRows = computed(() => (nodeRoutes.value ?? []).map(route => ({
+    ...route,
+    hostname: nodePeerDisplayName(route.hostname, ipv4ToString(route.ipv4_addr)),
+})));
+
 // flatten peer connections for the connection table
 const nodeConnRows = computed(() => {
-    const hostnameByPeer = new Map<number, string>();
-    (nodeRoutes.value ?? []).forEach(route => hostnameByPeer.set(route.peer_id, route.hostname));
+    const routesByPeer = new Map<number, { hostname: string; ipv4: string }>();
+    (nodeRoutes.value ?? []).forEach(route => routesByPeer.set(route.peer_id, {
+        hostname: route.hostname,
+        ipv4: ipv4ToString(route.ipv4_addr),
+    }));
     const rows: Array<{ conn: NodePeerInfo['conns'][number], hostname: string }> = [];
     (nodePeers.value ?? []).forEach(peer => {
+        const route = routesByPeer.get(peer.peer_id);
+        const hostname = route ? nodePeerDisplayName(route.hostname, route.ipv4) : '';
         (peer.conns ?? []).forEach(conn => {
-            rows.push({ conn, hostname: hostnameByPeer.get(peer.peer_id) ?? `#${peer.peer_id}` });
+            rows.push({ conn, hostname: hostname || `#${peer.peer_id}` });
         });
     });
     return rows;
@@ -1013,9 +1064,8 @@ const switchTab = async (tab: string) => {
                                     <span class="status-dot" :class="data.online ? 'online' : 'offline'"
                                         v-tooltip.top="data.online ? t('web.device.online') : t('web.device.offline')"></span>
                                     <div class="min-w-0">
-                                        <div class="preview-name">{{ data.hostname_override || data.alias || data.hostname || data.device_id }}</div>
-                                        <div v-if="data.hostname_override" class="preview-secondary">{{ data.hostname_override }}</div>
-                                        <div v-else-if="data.alias && data.hostname" class="preview-secondary">{{ data.hostname }}</div>
+                                        <div class="preview-name">{{ memberDisplayName(data) }}</div>
+                                        <div v-if="memberSecondaryName(data)" class="preview-secondary">{{ memberSecondaryName(data) }}</div>
                                     </div>
                                 </div>
                             </template>
@@ -1068,8 +1118,8 @@ const switchTab = async (tab: string) => {
                             <div class="member-title-row">
                                 <span class="status-dot" :class="member.online ? 'online' : 'offline'"
                                     v-tooltip.top="member.online ? t('web.device.online') : t('web.device.offline')"></span>
-                                <div class="font-semibold truncate" :title="(member.hostname_override || member.alias || member.hostname) ?? member.device_id">
-                                    {{ (member.hostname_override || member.alias || member.hostname) ?? member.device_id }}
+                                <div class="font-semibold truncate" :title="memberDisplayName(member)">
+                                    {{ memberDisplayName(member) }}
                                 </div>
                             </div>
                             <div class="text-sm flex flex-col gap-0.5 min-w-0 mt-1.5">
@@ -1085,8 +1135,8 @@ const switchTab = async (tab: string) => {
                                     <span v-else class="text-500">{{ t('virtual_ipv4_dhcp') }}</span>
                                     <span v-if="member.version" class="text-xs muted">v{{ member.version.split('-')[0] }}</span>
                                 </div>
-                                <span v-if="member.hostname_override" class="text-xs muted truncate"
-                                    :title="t('web.network_detail.hostname_override')">{{ member.hostname_override }}</span>
+                                <span v-if="memberSecondaryName(member)" class="text-xs muted truncate"
+                                    :title="t('web.device.hostname')">{{ memberSecondaryName(member) }}</span>
                                 <span v-if="member.error_msg" class="text-xs text-red-500 break-words" :title="member.error_msg">{{ member.error_msg }}</span>
                             </div>
                             <div class="member-actions">
@@ -1111,12 +1161,12 @@ const switchTab = async (tab: string) => {
                         {{ t('web.network_detail.temporary_devices') }}
                         <span class="text-xs font-normal muted">{{ t('web.network_detail.temporary_devices_hint') }}</span>
                     </div>
-                    <DataTable :value="temporaryPeers" size="small" class="console-table desktop-list" scrollable>
+                    <DataTable :value="temporaryPeerRows" size="small" class="console-table desktop-list" scrollable>
                         <Column :header="t('web.device.hostname')">
                             <template #body="{ data }">
                                 <div class="entity-link">
                                     <span class="status-dot online" v-tooltip.top="t('web.device.online')"></span>
-                                    <span class="preview-name">{{ data.hostname ?? t('web.network_detail.temporary_device') }}</span>
+                                    <span class="preview-name">{{ data.displayName || t('web.network_detail.temporary_device') }}</span>
                                     <Tag severity="warn" :value="t('web.network_detail.temporary_tag')" class="shrink-0" />
                                 </div>
                             </template>
@@ -1147,12 +1197,12 @@ const switchTab = async (tab: string) => {
                         </Column>
                     </DataTable>
                     <div class="mobile-list">
-                        <div v-for="peer in temporaryPeers" :key="peer.peer_id" class="member-card">
+                        <div v-for="peer in temporaryPeerRows" :key="peer.peer_id" class="member-card">
                             <div class="member-title-row">
                                 <span class="status-dot online"
                                     v-tooltip.top="t('web.device.online')"></span>
-                                <div class="font-semibold truncate" :title="peer.hostname ?? t('web.network_detail.temporary_device')">
-                                    {{ peer.hostname ?? t('web.network_detail.temporary_device') }}
+                                <div class="font-semibold truncate" :title="peer.displayName || t('web.network_detail.temporary_device')">
+                                    {{ peer.displayName || t('web.network_detail.temporary_device') }}
                                 </div>
                                 <Tag :value="t('web.network_detail.temporary_tag')" severity="secondary" class="ml-1 shrink-0" />
                             </div>
@@ -1215,7 +1265,7 @@ const switchTab = async (tab: string) => {
                         <div v-else class="flex flex-col gap-0.5">
                             <span v-for="peer in data.online_peers" :key="peer.peer_id"
                                 class="text-sm truncate">
-                                {{ peer.hostname ?? t('web.network_detail.temporary_device') }}<span v-if="peer.ipv4" class="font-mono text-xs muted">&nbsp;{{ peer.ipv4 }}</span>
+                                {{ peerDisplayName(peer.hostname, peer.ipv4) || t('web.network_detail.temporary_device') }}<span v-if="peer.ipv4" class="font-mono text-xs muted">&nbsp;{{ peer.ipv4 }}</span>
                             </span>
                         </div>
                     </template></Column>
@@ -1344,7 +1394,7 @@ const switchTab = async (tab: string) => {
 
         <!-- edit member dialog -->
         <Dialog v-model:visible="editMemberVisible" modal class="console-dialog"
-            :header="`${t('web.network_detail.edit_member')} · ${editingMember?.hostname ?? editingMember?.device_id ?? ''}`"
+            :header="`${t('web.network_detail.edit_member')} · ${editingMember ? memberDisplayName(editingMember) : ''}`"
             :style="{ width: 'min(52rem, 96vw)' }" :maximizable="true">
             <Tabs :value="editTab" @update:value="(v: any) => editTab = v">
                 <TabList>
@@ -1514,7 +1564,7 @@ const switchTab = async (tab: string) => {
                 <div class="node-drawer-heading">
                     <span class="node-drawer-icon pi pi-desktop" aria-hidden="true"></span>
                     <div class="node-drawer-identity">
-                        <h2 class="node-drawer-title">{{ (nodeDetailMember?.hostname_override || nodeDetailMember?.alias || nodeDetailMember?.hostname) ?? nodeDetailMember?.device_id }}</h2>
+                        <h2 class="node-drawer-title">{{ nodeDetailMember ? memberDisplayName(nodeDetailMember) : '' }}</h2>
                         <div class="node-drawer-meta">
                             <span v-if="nodeDetailMember?.runtime_virtual_ipv4 || nodeDetailMember?.virtual_ipv4 || nodeDetailMember?.allocated_ipv4" class="mono-value">{{ nodeDetailMember?.runtime_virtual_ipv4 ?? nodeDetailMember?.virtual_ipv4 ?? nodeDetailMember?.allocated_ipv4 }}</span>
                             <span v-if="nodeDetailMember?.version">v{{ nodeDetailMember.version.split('-')[0] }}</span>
@@ -1603,7 +1653,7 @@ const switchTab = async (tab: string) => {
                         </section>
                         <details v-if="(nodeRoutes?.length ?? 0) > 0" class="node-drawer-disclosure">
                             <summary><span>{{ t('web.network_detail.node_routes') }}</span><span class="node-drawer-disclosure-count">{{ nodeRoutes?.length }}</span><i class="pi pi-chevron-down" aria-hidden="true"></i></summary>
-                        <DataTable :value="nodeRoutes ?? []" size="small" class="console-table" scrollable
+                        <DataTable :value="nodeRouteRows" size="small" class="console-table" scrollable
                             :paginator="(nodeRoutes?.length ?? 0) > 15" :rows="15" tableStyle="min-width: 40rem">
                             <Column field="hostname" :header="t('web.device.hostname')" />
                             <Column :header="t('virtual_ipv4')"><template #body="{ data }">
@@ -1687,7 +1737,7 @@ const switchTab = async (tab: string) => {
 
         <!-- node config export dialog -->
         <Dialog v-model:visible="nodeConfigVisible" modal class="console-dialog"
-            :header="`${t('web.network_detail.export_config')} · ${nodeDetailMember?.hostname ?? ''}`"
+            :header="`${t('web.network_detail.export_config')} · ${nodeDetailMember ? memberDisplayName(nodeDetailMember) : ''}`"
             :style="{ width: 'min(48rem, 96vw)' }">
             <ScrollPanel style="height: 60vh">
                 <pre v-if="nodeTomlConfig" class="font-mono text-xs whitespace-pre-wrap">{{ nodeTomlConfig }}</pre>
