@@ -12,7 +12,7 @@ afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
 })
 
-async function render(localStun: unknown, peerStun: unknown, lossRate?: number) {
+async function render(localStun: unknown, peerStun: unknown, lossRate?: number, resolveNodeDisplayName?: (hostname?: string | null, ipv4?: string | null) => string) {
   const instance = {
     instance_id: '12345678-9abc-def0-fedc-ba9876543210',
     running: true,
@@ -43,6 +43,7 @@ async function render(localStun: unknown, peerStun: unknown, lossRate?: number) 
     props: {
       curNetworkInst: instance,
       api: { get_network_config: vi.fn(async () => ({})) } as any,
+      resolveNodeDisplayName,
     },
     global: {
       plugins: [PrimeVue],
@@ -83,5 +84,15 @@ describe('status protobuf JSON rendering', () => {
     expect(rows[0].text()).toContain('Open Internet')
     expect(rows[1].text()).toContain('Symmetric')
     expect(rows[1].text()).toContain('50%')
+  })
+
+  it('renders console display names instead of raw node hostnames', async () => {
+    const wrapper = await render({ udp_nat_type: 'FullCone' }, { udp_nat_type: 'FullCone' }, undefined,
+      (hostname) => hostname === 'local-node' ? '本地控制台名' : hostname === 'remote-node' ? '远端控制台名' : hostname || '')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0].text()).toContain('本地控制台名')
+    expect(rows[0].text()).not.toContain('local-node')
+    expect(rows[1].text()).toContain('远端控制台名')
+    expect(rows[1].text()).not.toContain('remote-node')
   })
 })

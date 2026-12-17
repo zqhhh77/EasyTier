@@ -14,6 +14,7 @@ const props = defineProps<{
   curNetworkInst: NetworkInstance | null,
   api: RemoteClient,
   readonly?: boolean,
+  resolveNodeDisplayName?: (hostname?: string | null, ipv4?: string | null) => string,
 }>()
 
 const { t } = useI18n()
@@ -104,6 +105,11 @@ function ipFormat(info: PeerRoutePair) {
   if (typeof ip === 'string')
     return ip
   return ip ? ipv4InetToString(ip) : ''
+}
+
+function displayHostname(info: PeerRoutePair) {
+  const hostname = info.route?.hostname
+  return props.resolveNodeDisplayName?.(hostname, ipFormat(info)) || hostname || ''
 }
 
 function oneTunnelProto(tunnel?: TunnelInfo): string {
@@ -410,11 +416,11 @@ function showEventLogs() {
             <Column :header="t('hostname')">
               <template #body="slotProps">
                 <div v-if="!slotProps.data.route.cost || !isPublicServerRoute(slotProps.data)"
-                  v-tooltip="slotProps.data.route.hostname">
+                  v-tooltip="displayHostname(slotProps.data)">
                   {{
-                    slotProps.data.route.hostname }}
+                    displayHostname(slotProps.data) }}
                 </div>
-                <div v-else v-tooltip="slotProps.data.route.hostname" class="space-x-1">
+                <div v-else v-tooltip="displayHostname(slotProps.data)" class="space-x-1">
                   <Tag v-if="isPublicServerRoute(slotProps.data)" severity="info" value="Info">
                     {{ t('status.server') }}
                   </Tag>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { NetworkTypes, Utils, Api, RemoteManagement } from 'easytier-frontend-lib';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
+import ApiClient, { type CentralNetworkMember } from '../modules/api';
 import { useRoute, useRouter } from 'vue-router';
-import ApiClient from '../modules/api';
 
 
 const props = defineProps<{
@@ -39,17 +39,66 @@ const selectedInstanceId = computed({
 
 const remoteClient = computed<Api.RemoteClient>(() => props.api.get_remote_client(deviceId.value));
 
+// 设置页的节点信息来自设备上报的 Core 状态，原始主机名不包含控制台别名或成员覆盖名；
+// 这里按当前网络读取控制台成员，并把设备列表中的最新别名合并进来，仅用于界面展示。
+const members = ref<CentralNetworkMember[]>([]);
+watch(instanceId, async (networkId, _, onCleanup) => {
+    let active = true;
+    onCleanup(() => { active = false; });
+    if (!networkId) {
+        members.value = [];
+        return;
+    }
+    try {
+        const resp = await props.api.list_network_members(networkId);
+        if (active) members.value = resp.members ?? [];
+    } catch {
+        if (active) members.value = [];
+    }
+}, { immediate: true });
+
+const nodeDisplayNameSources = computed<Utils.NodeDisplayNameSource[]>(() => {
+    const devices = props.deviceList ?? [];
+    const devicesById = new Map(devices.map(device => [device.machine_id, device]));
+    const sources: Utils.NodeDisplayNameSource[] = members.value.map((member) => {
+        const device = devicesById.get(member.device_id);
+        return {
+            hostname: member.hostname,
+            hostname_override: member.hostname_override,
+            alias: device?.alias || member.alias,
+            device_id: member.device_id,
+            runtime_virtual_ipv4: member.runtime_virtual_ipv4,
+            virtual_ipv4: member.virtual_ipv4,
+            allocated_ipv4: member.allocated_ipv4,
+        };
+    });
+    const memberIds = new Set(members.value.map(member => member.device_id));
+    for (const device of devices) {
+        if (!device.machine_id || memberIds.has(device.machine_id)) continue;
+        sources.push({
+            hostname: device.hostname,
+            alias: device.alias,
+            device_id: device.machine_id,
+        });
+    }
+    return sources;
+});
+
+const nodeDisplayNameResolver = computed(() =>
+    Utils.buildNodeDisplayNameResolver(nodeDisplayNameSources.value));
+
 const newConfigGenerator = () => {
     const config = NetworkTypes.DEFAULT_NETWORK_CONFIG();
     config.hostname = deviceInfo.value?.hostname;
     return config;
-}
+};
 
 </script>
 
 <template>
     <RemoteManagement :api="remoteClient" v-model:instance-id="selectedInstanceId"
-        :new-config-generator="newConfigGenerator" />
+        :new-config-generator="newConfigGenerator"
+        :resolve-node-display-name="nodeDisplayNameResolver" />
 </template>
 
 <style scoped>

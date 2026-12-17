@@ -98,8 +98,7 @@ const selectedDevices = ref<Utils.DeviceInfo[]>([]);
 const memberDeviceIds = computed(() => new Set((members.value ?? []).map((member) => member.device_id)));
 
 // 控制台内统一显示名：主机名覆盖优先，其次设备别名，最后设备上报的主机名。
-const memberDisplayName = (member: CentralNetworkMember) =>
-    member.hostname_override || member.alias || member.hostname || member.device_id;
+const memberDisplayName = (member: CentralNetworkMember) => Utils.nodeDisplayName(member);
 
 // 设备列表中显示名下方会展示上报主机名；这里复用同一规则，保持网络内显示一致。
 const memberSecondaryName = (member: CentralNetworkMember) =>
@@ -644,30 +643,14 @@ const nodeDetailError = ref<string | undefined>(undefined);
 
 // 节点详情来自运行中的 Core，其中的对等节点、路由和连接携带各节点自己
 // 上报的原始主机名；展示时按虚拟 IP（优先）或原始主机名解析为控制台显示名。
-const nodePeerDisplayNames = computed(() => {
-    const byIpv4 = new Map<string, string>();
-    const byHostname = new Map<string, string>();
-    for (const member of members.value ?? []) {
-        const name = memberDisplayName(member);
-        for (const ipv4 of [member.runtime_virtual_ipv4, member.virtual_ipv4, member.allocated_ipv4]) {
-            const ip = ipv4?.split('/')[0]?.trim();
-            if (ip && !byIpv4.has(ip)) byIpv4.set(ip, name);
-        }
-        for (const hostname of [member.hostname, member.hostname_override]) {
-            if (hostname && !byHostname.has(hostname)) byHostname.set(hostname, name);
-        }
-    }
-    return { byIpv4, byHostname };
-});
+const nodePeerDisplayNameResolver = computed(() => Utils.buildNodeDisplayNameResolver(members.value ?? []));
 
-const nodePeerDisplayName = (hostname: string | undefined, ipv4?: string) => {
-    const { byIpv4, byHostname } = nodePeerDisplayNames.value;
-    return (ipv4 && byIpv4.get(ipv4)) || (hostname && byHostname.get(hostname)) || hostname || '';
-};
+const nodePeerDisplayName = (hostname?: string | null, ipv4?: string | null) =>
+    nodePeerDisplayNameResolver.value(hostname, ipv4);
 
 // 临时设备与凭据在线节点使用带前缀长度的 IPv4 字符串，同样按 IP 解析为控制台显示名。
 const peerDisplayName = (hostname?: string | null, ipv4?: string | null) =>
-    nodePeerDisplayName(hostname ?? undefined, ipv4?.split('/')[0]?.trim());
+    nodePeerDisplayName(hostname, ipv4);
 
 const temporaryPeerRows = computed(() => (temporaryPeers.value ?? []).map(peer => ({
     ...peer,

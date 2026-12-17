@@ -13,6 +13,7 @@ const props = defineProps<{
     api: Api.RemoteClient;
     newConfigGenerator?: () => NetworkTypes.NetworkConfig;
     pauseAutoRefresh?: boolean;
+    resolveNodeDisplayName?: (hostname?: string | null, ipv4?: string | null) => string;
 }>();
 
 const instanceId = defineModel('instanceId', {
@@ -589,6 +590,7 @@ onUnmounted(() => {
 
                 <Status v-if="curNetworkInfo && curNetworkInfo.error_msg === ''" v-bind:cur-network-inst="curNetworkInfo"
                     :api="api" :readonly="!currentNetworkControl.editable.value"
+                    :resolve-node-display-name="resolveNodeDisplayName"
                     class="mb-4">
                 </Status>
                 <Message v-else-if="curNetworkInfo?.error_msg" severity="error" class="mb-4">{{

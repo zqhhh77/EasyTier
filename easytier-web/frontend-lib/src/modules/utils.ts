@@ -152,3 +152,58 @@ export class PeriodicTask {
         clearTimeout(this.timer);
     }
 }
+
+// 控制台内统一显示名：主机名覆盖优先，其次设备别名，最后设备上报主机名或设备 ID。
+// 设备侧上报的 hostname 始终保持原样，以下规则只用于控制台展示。
+export interface NodeDisplayNameSource {
+    hostname?: string | null;
+    hostname_override?: string | null;
+    alias?: string | null;
+    device_id?: string | null;
+    runtime_virtual_ipv4?: string | null;
+    virtual_ipv4?: string | null;
+    allocated_ipv4?: string | null;
+}
+
+export type NodeDisplayNameResolver = (hostname?: string | null, ipv4?: string | null) => string;
+
+export function nodeDisplayName(source: NodeDisplayNameSource): string {
+    const candidates = [source.hostname_override, source.alias, source.hostname, source.device_id];
+    for (const candidate of candidates) {
+        const value = candidate?.trim();
+        if (value)
+            return value;
+    }
+    return '';
+}
+
+function ipv4AddressText(ipv4?: string | null): string {
+    return ipv4?.split('/')[0]?.trim() ?? '';
+}
+
+export function buildNodeDisplayNameResolver(sources: readonly NodeDisplayNameSource[]): NodeDisplayNameResolver {
+    const byIpv4 = new Map<string, string>();
+    const byHostname = new Map<string, string>();
+    for (const source of sources) {
+        const name = nodeDisplayName(source);
+        if (!name)
+            continue;
+
+        for (const rawIpv4 of [source.runtime_virtual_ipv4, source.virtual_ipv4, source.allocated_ipv4]) {
+            const ipv4 = ipv4AddressText(rawIpv4);
+            if (ipv4 && !byIpv4.has(ipv4))
+                byIpv4.set(ipv4, name);
+        }
+        for (const rawHostname of [source.hostname, source.hostname_override]) {
+            const hostname = rawHostname?.trim();
+            if (hostname && !byHostname.has(hostname))
+                byHostname.set(hostname, name);
+        }
+    }
+
+    return (hostname, ipv4) => {
+        const ip = ipv4AddressText(ipv4);
+        const host = hostname?.trim();
+        return (ip && byIpv4.get(ip)) || (host && byHostname.get(host)) || host || '';
+    };
+}
