@@ -104,6 +104,17 @@ const memberDisplayName = (member: CentralNetworkMember) => Utils.nodeDisplayNam
 const memberSecondaryName = (member: CentralNetworkMember) =>
     member.hostname && member.hostname !== memberDisplayName(member) ? member.hostname : '';
 
+// 添加设备弹窗与设备列表保持一致：优先显示别名，必要时在下方补充原始主机名。
+const candidateDeviceDisplayName = (device: Utils.DeviceInfo) =>
+    Utils.nodeDisplayName({
+        hostname: device.hostname,
+        alias: device.alias,
+        device_id: device.machine_id,
+    });
+
+const candidateDeviceSecondaryName = (device: Utils.DeviceInfo) =>
+    device.hostname && device.hostname !== candidateDeviceDisplayName(device) ? device.hostname : '';
+
 const openAddMember = async () => {
     try {
         const machines = await api?.list_machines() ?? [];
@@ -1350,7 +1361,15 @@ const switchTab = async (tab: string) => {
             <DataTable v-model:selection="selectedDevices" :value="candidateDevices" dataKey="machine_id" size="small" scrollable
                 scrollHeight="20rem" selectionMode="multiple">
                 <Column selectionMode="multiple" style="width: 3rem" />
-                <Column field="hostname" :header="t('web.device.hostname')" />
+                <Column :header="t('web.device.hostname')">
+                    <template #body="{ data }">
+                        <div class="flex flex-col min-w-0">
+                            <span class="preview-name truncate" :title="candidateDeviceDisplayName(data)">{{ candidateDeviceDisplayName(data) }}</span>
+                            <span v-if="candidateDeviceSecondaryName(data)" class="preview-secondary mono-value truncate"
+                                :title="t('web.device.hostname')">{{ candidateDeviceSecondaryName(data) }}</span>
+                        </div>
+                    </template>
+                </Column>
                 <Column field="easytier_version" :header="t('web.device.version')" />
             </DataTable>
             <div class="flex flex-col gap-2 mt-2">

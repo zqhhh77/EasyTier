@@ -590,7 +590,9 @@ test('editing an automatic member address keeps automatic assignment', async t =
 });
 
 test('member editing, adding and removal keep existing request semantics', async t => {
-    const { page, state } = await open(t, '/h/networks/network-0');
+    const { page, state } = await open(t, '/h/networks/network-0', {}, state => {
+        state.machines[1].alias = 'Builder';
+    });
     await page.getByRole('row').filter({ hasText: 'Amsterdam gateway' }).getByRole('button', { name: 'Edit Member' }).click();
     await page.locator('#edit-hostname-override').fill('gateway-west');
     await page.locator('#edit-virtual-ipv4').fill('10.126.126.20');
@@ -598,7 +600,9 @@ test('member editing, adding and removal keep existing request semantics', async
     await page.getByRole('row').filter({ hasText: 'gateway-west' }).waitFor();
     assert.equal(state.members[0].virtual_ipv4, '10.126.126.20');
     await page.getByRole('button', { name: 'Add Devices' }).click();
-    await page.getByRole('dialog').getByRole('row').filter({ hasText: 'Build server' }).getByRole('checkbox').check();
+    const candidateRow = page.getByRole('dialog').getByRole('row').filter({ hasText: 'Builder' });
+    await candidateRow.waitFor();
+    await candidateRow.getByRole('checkbox').check();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
     await page.getByRole('row').filter({ hasText: 'Added device' }).waitFor();
     assert.deepEqual(state.writes.find(w => w.method === 'POST' && w.path.endsWith('/members')).payload.device_ids, [id(2)]);
