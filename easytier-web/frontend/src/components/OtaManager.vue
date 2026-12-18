@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onUnmounted, watch } from 'vue';
 import { Button, Dialog, InputText } from 'primevue';
-import type { Utils } from 'easytier-frontend-lib';
+import { Utils } from 'easytier-frontend-lib';
 import type ApiClient from '../modules/api';
 import { inspectCore } from '../modules/ota';
 
@@ -18,6 +18,22 @@ interface Task {
 interface Summary { releases: Release[]; devices: Record<string, NodeInfo>; tasks: Task[]; now: number }
 
 const props = defineProps<{ api: ApiClient; devices: Utils.DeviceInfo[] }>();
+
+// 设备与升级记录统一显示控制台名称，原始主机名仅作次要信息
+const deviceDisplayName = (device: Utils.DeviceInfo) => Utils.nodeDisplayName({
+    hostname: device.hostname,
+    alias: device.alias,
+    device_id: device.machine_id,
+});
+const deviceSecondaryName = (device: Utils.DeviceInfo) => {
+    const display = deviceDisplayName(device);
+    const hostname = device.hostname?.trim();
+    return hostname && hostname !== display ? hostname : '';
+};
+const taskDisplayName = (task: Task) => {
+    const device = props.devices.find(d => d.machine_id === task.machine);
+    return device ? deviceDisplayName(device) : (task.hostname || task.machine);
+};
 const open = ref(false);
 const data = ref<Summary>();
 const selected = ref<string[]>([]);
@@ -164,7 +180,7 @@ async function upload(event: Event) {
                     <table>
                         <thead><tr><th>设备</th><th>架构</th><th>当前版本</th><th>状态</th><th>操作</th></tr></thead>
                         <tbody><tr v-for="r in rows" :key="r.machine_id">
-                            <td><label><input v-model="selected" type="checkbox" :disabled="!r.available" :value="r.machine_id" /> {{ r.alias || r.hostname }}</label></td>
+                            <td><label><input v-model="selected" type="checkbox" :disabled="!r.available" :value="r.machine_id" /> {{ deviceDisplayName(r) }}<span v-if="deviceSecondaryName(r)" class="ota-secondary mono-value">{{ deviceSecondaryName(r) }}</span></label></td>
                             <td>{{ r.node?.report.arch || '—' }}</td><td>{{ r.easytier_version }}</td><td>{{ r.reason }}</td>
                             <td><Button label="升级" size="small" text :disabled="busy || !r.available" @click="start([r.machine_id])" />
                                 <Button v-if="r.previous" :label="'回滚到 ' + r.previous.version" size="small" text severity="secondary" :disabled="busy" @click="start([r.machine_id], true)" /></td>
@@ -204,7 +220,7 @@ async function upload(event: Event) {
                 <section v-else>
                     <p v-if="!data.tasks.length">暂无升级记录</p>
                     <details v-for="t in data.tasks" :key="t.id" class="task">
-                        <summary>{{ t.hostname }} · {{ t.original }} → {{ t.package.version }} · {{ labels[t.stage] }}
+                        <summary>{{ taskDisplayName(t) }} · {{ t.original }} → {{ t.package.version }} · {{ labels[t.stage] }}
                             <span v-if="t.stage === 'downloading'">{{ Math.floor(t.bytes / t.package.size * 100) }}%</span></summary>
                         <p v-for="([at, stage], i) in t.history" :key="i">{{ new Date(at * 1000).toLocaleString() }}　{{ labels[stage] }}</p>
                         <p v-if="t.detail" class="error">{{ t.detail }}</p>
@@ -227,5 +243,6 @@ th, td, .task { text-align: left; padding: .75rem; border-bottom: 1px solid var(
 p { margin: .65rem 0; font-size: .9rem; color: var(--p-text-muted-color); }
 summary { cursor: pointer; }
 code, details p { white-space: normal; overflow-wrap: anywhere; }
+.ota-secondary { display: block; font-size: .75rem; color: var(--p-text-muted-color); }
 .error { color: var(--p-red-500); }
 </style>

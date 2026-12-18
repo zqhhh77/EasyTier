@@ -37,7 +37,7 @@ onMounted(() => periodFunc.start());
 onUnmounted(() => periodFunc.stop());
 
 const devicePreview = computed(() => [...(devices.value ?? [])]
-    .sort((a, b) => ((a.alias || a.hostname) ?? '').localeCompare((b.alias || b.hostname) ?? '')).slice(0, 5));
+    .sort((a, b) => Utils.nodeDisplayName({ hostname: a.hostname, alias: a.alias, device_id: a.machine_id }).localeCompare(Utils.nodeDisplayName({ hostname: b.hostname, alias: b.alias, device_id: b.machine_id }))).slice(0, 5));
 const networkPreview = computed(() => [...(networks.value ?? [])]
     .sort((a, b) => a.display_name.localeCompare(b.display_name)).slice(0, 5));
 const stats = computed(() => [
@@ -77,7 +77,7 @@ const stats = computed(() => [
                 </div>
                 <RouterLink v-for="device in devicePreview" :key="device.machine_id" class="preview-row"
                     :to="{ name: 'deviceManagement', params: { deviceId: device.machine_id, instanceId: device.running_network_instances?.[0] } }">
-                    <div class="entity-link"><i class="pi pi-server entity-icon" aria-hidden="true"></i><div class="min-w-0"><div class="preview-name">{{ device.alias || device.hostname || device.machine_id }}</div><div class="preview-secondary mono-value">{{ device.public_ip || '—' }}</div></div></div>
+                    <div class="entity-link"><i class="pi pi-server entity-icon" aria-hidden="true"></i><div class="min-w-0"><div class="preview-name">{{ Utils.nodeDisplayName({ hostname: device.hostname, alias: device.alias, device_id: device.machine_id }) }}</div><div class="preview-secondary mono-value">{{ device.public_ip || '—' }}</div></div></div>
                     <div class="preview-number">{{ device.running_network_count }}<div class="preview-secondary">{{ t('web.console.instances') }}</div></div>
                 </RouterLink>
             </section>

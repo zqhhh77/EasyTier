@@ -279,6 +279,40 @@ test('device list card view toggle renders cards and persists across reload', as
     await table.getByRole('button', { name: 'Amsterdam gateway', exact: true }).waitFor();
     assert.equal(await table.locator('tbody > tr').count(), 6);
 });
+test('device details, delete prompt and OTA views use console display names', async t => {
+    const { page } = await open(t, '/h/deviceList', {}, state => {
+        state.machines[1].alias = 'Builder';
+    });
+    await page.route('**/api/v1/ota', route => route.fulfill({ json: { code: 200, message: '查询成功', data: {
+        releases: [{ arch: 'x86_64', version: '2.7.1', sha256: 'abc', size: 1, published: true, notes: '' }],
+        devices: { [id(2)]: { seen: 100, report: { arch: 'x86_64', sha256: 'old' } } },
+        tasks: [{ id: 'task-1', machine: id(2), hostname: 'Build server', stage: 'success', original: '2.4.5',
+            package: { arch: 'x86_64', version: '2.7.1', sha256: 'abc', size: 1 }, detail: '', bytes: 1, history: [] }],
+        now: 100,
+    } } }));
+    const table = page.locator('.desktop-list');
+    const row = table.locator('tbody > tr').filter({ hasText: 'Builder' });
+    await row.waitFor();
+    await row.getByRole('button').first().click();
+    const details = table.locator('.device-details');
+    await details.waitFor();
+    assert.equal(await details.locator('.detail-item.hostname .detail-value > span').first().textContent(), 'Builder');
+    assert.equal(await details.locator('.hostname-secondary').textContent(), 'Build server');
+    assert.equal(await row.getByRole('button', { name: 'Manage Builder', exact: true }).count(), 1);
+    await row.getByRole('button', { name: 'Delete Device', exact: true }).click();
+    const deleteDialog = page.getByRole('dialog');
+    await deleteDialog.getByText('Delete device Builder?', { exact: false }).waitFor();
+    await page.keyboard.press('Escape');
+    await deleteDialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '远程升级' }).click();
+    const ota = page.getByRole('dialog');
+    const upgradeRow = ota.locator('tbody tr').filter({ hasText: 'Builder' });
+    await upgradeRow.waitFor();
+    assert.equal(await upgradeRow.locator('.ota-secondary').textContent(), 'Build server');
+    await ota.getByRole('button', { name: '升级记录' }).click();
+    await ota.locator('details.task summary').filter({ hasText: 'Builder · 2.4.5 → 2.7.1' }).waitFor();
+});
+
 
 test('network creation retains gateway and advanced standalone modes', async t => {
     const { page, state } = await open(t, '/h/networks');

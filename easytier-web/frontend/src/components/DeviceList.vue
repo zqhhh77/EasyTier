@@ -131,7 +131,11 @@ const handleDeleteDevice = (device: Utils.DeviceInfo) => {
 };
 
 // 别名仅改变控制台内的显示名，不影响设备上报的主机名
-const deviceName = (device: Utils.DeviceInfo) => device.alias || device.hostname || device.machine_id;
+const deviceName = (device: Utils.DeviceInfo) => Utils.nodeDisplayName({
+    hostname: device.hostname,
+    alias: device.alias,
+    device_id: device.machine_id,
+});
 
 const aliasVisible = ref(false);
 const aliasTarget = ref<Utils.DeviceInfo | null>(null);
@@ -271,7 +275,7 @@ const locationText = (device: Utils.DeviceInfo) => {
                                 <Button v-if="centralEnabled" v-tooltip.top="t('web.console.delete_device')" icon="pi pi-trash" severity="danger"
                                     text rounded :aria-label="t('web.console.delete_device')" @click="handleDeleteDevice(data)" />
                                 <Button icon="pi pi-cog" severity="secondary" text rounded
-                                    :aria-label="`${t('web.console.manage')} ${data.hostname}`"
+                                    :aria-label="`${t('web.console.manage')} ${deviceName(data)}`"
                                     @click="handleDeviceManagement(data)" />
                             </div>
                         </template>
@@ -302,7 +306,7 @@ const locationText = (device: Utils.DeviceInfo) => {
                                 <Button v-if="centralEnabled" v-tooltip.top="t('web.console.delete_device')" icon="pi pi-trash" severity="danger"
                                     text rounded class="w-8 h-8" :aria-label="t('web.console.delete_device')" @click="handleDeleteDevice(device)" />
                                 <Button icon="pi pi-cog" severity="secondary" text rounded class="w-8 h-8"
-                                    :aria-label="`${t('web.console.manage')} ${device.hostname}`"
+                                    :aria-label="`${t('web.console.manage')} ${deviceName(device)}`"
                                     @click="handleDeviceManagement(device)" />
                             </div>
                         </div>
@@ -344,7 +348,7 @@ const locationText = (device: Utils.DeviceInfo) => {
         <!-- 删除确认对话框 -->
         <Dialog v-model:visible="deleteVisible" modal :header="t('web.console.delete_device')" :style="{ width: '26rem' }">
             <div class="flex flex-col gap-3">
-                <div>{{ t('web.console.delete_device_confirm', { device: deleteTarget?.hostname || deleteTarget?.machine_id }) }}</div>
+                <div>{{ t('web.console.delete_device_confirm', { device: deleteTarget ? deviceName(deleteTarget) || deleteTarget.machine_id : '' }) }}</div>
                 <div class="flex items-center gap-2">
                     <Checkbox inputId="delete-also-block" v-model="deleteAlsoBlock" :binary="true" />
                     <label for="delete-also-block">{{ t('web.console.block_device') }}</label>

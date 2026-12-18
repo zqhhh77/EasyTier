@@ -15,7 +15,7 @@ const cycleThemeMode = () => {
     applyThemeMode(next);
 };
 
-import { I18nUtils } from 'easytier-frontend-lib'
+import { I18nUtils, Utils } from 'easytier-frontend-lib'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Button, Drawer, Menu, OverlayBadge, Popover, TieredMenu, useToast } from 'primevue';
 import { useRoute, useRouter } from 'vue-router';
@@ -298,7 +298,7 @@ watch(() => route.fullPath, () => { forceShowSideBar.value = false; });
                         <div v-else class="flex flex-col gap-2">
                             <div v-for="device in blockedDevices" :key="device.id" class="flex items-center justify-between gap-3 border-b border-surface last:border-b-0 pb-2 last:pb-0">
                                 <div class="min-w-0">
-                                    <div class="font-medium truncate">{{ device.alias || device.hostname || device.id }}</div>
+                                    <div class="font-medium truncate">{{ Utils.nodeDisplayName({ hostname: device.hostname, alias: device.alias, device_id: device.id }) }}</div>
                                     <div class="text-xs muted">
                                         <template v-if="device.attempt_count > 0">
                                             {{ t('web.console.blocked_attempted', { time: (device.last_attempt_time || '').replace('T', ' ').slice(0, 19), count: device.attempt_count }) }}

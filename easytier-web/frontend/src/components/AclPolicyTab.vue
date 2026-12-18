@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Button, Drawer, InputNumber, InputText, InputSwitch, Message, MultiSelect, Select, SelectButton, useToast } from 'primevue';
 import { useI18n } from 'vue-i18n';
 import ApiClient, { type AclPolicy, type AclPolicyRule, type AclProtocolTarget, type AclSelector, type CentralNetworkMember } from '../modules/api';
+import { Utils } from 'easytier-frontend-lib';
 
 const props = defineProps<{
     api: ApiClient;
@@ -24,7 +25,13 @@ const loadError = ref('');
 
 const memberName = (member_id: string) => {
     const member = props.members?.find(m => m.member_id === member_id);
-    return member ? (member.hostname_override || member.alias || member.hostname || member.device_id.slice(0, 8)) : member_id.slice(0, 8);
+    if (!member) return member_id.slice(0, 8);
+    return Utils.nodeDisplayName({
+        hostname_override: member.hostname_override,
+        alias: member.alias,
+        hostname: member.hostname,
+        device_id: member.device_id,
+    }) || member_id.slice(0, 8);
 };
 
 const loadPolicy = async () => {

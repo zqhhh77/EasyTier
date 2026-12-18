@@ -14,13 +14,28 @@ defineProps<{
   compact?: boolean;
 }>();
 
+// 仅展示层使用控制台显示名；设备上报的原始主机名保留为次要信息
+const deviceDisplayName = (device: Utils.DeviceInfo) => Utils.nodeDisplayName({
+    hostname: device.hostname,
+    alias: device.alias,
+    device_id: device.machine_id,
+});
+const deviceSecondaryName = (device: Utils.DeviceInfo) => {
+    const display = deviceDisplayName(device);
+    const hostname = device.hostname?.trim();
+    return hostname && hostname !== display ? hostname : '';
+};
+
 </script>
 
 <template>
   <div :class="['device-details', containerClass, { 'compact': compact }]">
     <div class="detail-item hostname">
       <div class="detail-label">{{ t('web.device.hostname') }}</div>
-      <div class="detail-value">{{ device.hostname }}</div>
+      <div class="detail-value">
+        <span>{{ deviceDisplayName(device) }}</span>
+        <span v-if="deviceSecondaryName(device)" class="hostname-secondary mono-value">{{ deviceSecondaryName(device) }}</span>
+      </div>
     </div>
     <div class="detail-item status">
       <div class="detail-label">{{ t('web.device.status') }}</div>
@@ -153,4 +168,11 @@ defineProps<{
   padding: 0.15rem 0.3rem;
   border-radius: 0.2rem;
 }
+.hostname-secondary {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  color: var(--console-muted, #64748b);
+}
+
 </style>
